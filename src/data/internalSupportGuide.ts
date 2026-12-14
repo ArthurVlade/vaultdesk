@@ -5,8 +5,8 @@ import type {
   SupportToolLink,
   TroubleshootingProcedure,
   VendorEscalation,
-} from '../types/helpdesk';
-import { PANEL_CANNED_QUICK_REPLIES } from './panelQuickReplies';
+} from '../types/helpdesk.js';
+import { PANEL_CANNED_QUICK_REPLIES } from './panelQuickReplies.js';
 
 export const INTERNAL_GUIDE_FILENAME = 'Support_Operations_Guide_b16c596d.pdf';
 export const INTERNAL_GUIDE_PDF_URL = '/assets/aistudio/Support_Operations_Guide_b16c596d.pdf';

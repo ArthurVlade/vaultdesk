@@ -4,14 +4,14 @@ import type {
   LiveNote,
   QuickReply,
   TicketContext,
-} from '../types/helpdesk';
+} from '../types/helpdesk.js';
 import {
   INTERNAL_GUIDE_FILENAME,
   OFFICIAL_DOCS_BASE_URL,
   serializeInternalGuideForAI,
-} from '../data/internalSupportGuide';
-import { SHIFT_PLAYBOOKS, serializeShiftPlaybooksForAI } from '../data/shiftPlaybooks';
-import type { ShiftPlaybookEntry } from '../types/helpdesk';
+} from '../data/internalSupportGuide.js';
+import { SHIFT_PLAYBOOKS, serializeShiftPlaybooksForAI } from '../data/shiftPlaybooks.js';
+import type { ShiftPlaybookEntry } from '../types/helpdesk.js';
 
 const ADD_NOTE_REGEX = /^(?:\/add-?note\b|add\s+note\s*:?)\s*/i;
 

@@ -272,11 +272,25 @@ export function ExtensionLivePanel() {
             quickReplies: panelMacros,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || `VaultDesk returned HTTP ${res.status}`);
+        const rawText = await res.text();
+        let data: Record<string, unknown> = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Received unexpected non-JSON response from VaultDesk server.'
+              : `VaultDesk server error (HTTP ${res.status}): ${rawText.slice(0, 140)}`
+          );
         }
-        setAssistResult(data as StructuredAssistResponse);
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === 'string' && data.error
+              ? data.error
+              : `VaultDesk returned HTTP ${res.status}`
+          );
+        }
+        setAssistResult(data as unknown as StructuredAssistResponse);
         setBanner(null);
       } catch (err) {
         setBanner({

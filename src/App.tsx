@@ -411,12 +411,26 @@ function VaultDeskWorkspace() {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Received unexpected non-JSON response from VaultDesk server.'
+            : `VaultDesk server error (HTTP ${res.status}): ${rawText.slice(0, 140)}`
+        );
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to generate helpdesk response.');
+        throw new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : `Failed to generate helpdesk response (HTTP ${res.status}).`
+        );
       }
 
-      const structured = data as StructuredAssistResponse;
+      const structured = data as unknown as StructuredAssistResponse;
       let savedNoteId: string | undefined;
 
       // Workflow 2: immediately save captured `/add-note` and apply to all future queries

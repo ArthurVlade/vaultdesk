@@ -10,11 +10,11 @@ import type {
   StructuredAssistResponse,
   TicketContext,
   TicketContextMessage,
-} from '../src/types/helpdesk';
+} from '../src/types/helpdesk.js';
 import {
   BUILT_IN_QUICK_REPLIES,
   INITIAL_LOCAL_SHIFT_NOTES,
-} from '../src/data/internalSupportGuide';
+} from '../src/data/internalSupportGuide.js';
 import {
   buildHelpdeskSystemInstruction,
   detectAddNoteCommand,
@@ -23,8 +23,8 @@ import {
   parseNoteFallback,
   scoreGuideUrls,
   validateGuideUrl,
-} from '../src/utils/knowledgeEngine';
-import { getTodayIsoDate } from '../src/utils/validation';
+} from '../src/utils/knowledgeEngine.js';
+import { getTodayIsoDate } from '../src/utils/validation.js';
 
 dotenv.config();
 

@@ -169,11 +169,25 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
           quickReplies: allQuickReplies,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Copilot simulation request failed.');
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        throw new Error(
+          res.ok
+            ? 'Received unexpected non-JSON response from VaultDesk server.'
+            : `VaultDesk server error (HTTP ${res.status}): ${rawText.slice(0, 140)}`
+        );
       }
-      setSimResult(data as StructuredAssistResponse);
+      if (!res.ok) {
+        throw new Error(
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : `Copilot simulation request failed (HTTP ${res.status}).`
+        );
+      }
+      setSimResult(data as unknown as StructuredAssistResponse);
     } catch (err) {
       setSimError(err instanceof Error ? err.message : 'Unable to run copilot preview.');
     } finally {
