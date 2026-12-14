@@ -83,6 +83,7 @@ test('generateExtensionFiles produces valid MV3 v1.3.1 dual-panel manifest (chea
     'https://*.skynox.pro/*',
     'https://vaultdesk.example.run.app/*',
     'https://*.run.app/*',
+    'https://*.vercel.app/*',
   ]);
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
 
@@ -107,9 +108,12 @@ test('generateExtensionFiles produces valid MV3 v1.3.1 dual-panel manifest (chea
   assert.equal(byPath.get('sidepanel.js')!.includes('innerHTML'), false);
   assert.equal(byPath.get('content.js')!.includes('innerHTML'), false);
 
-  // Verify v2.0 auto-updating live iframe bridge + dynamic domain registration + fallback
+  // Verify v2.0 auto-updating live iframe bridge + handshake ping + dynamic domain registration + active-ticket macro ranking
   assert.ok(byPath.get('sidepanel.html')!.includes('live-panel-frame'));
   assert.ok(byPath.get('sidepanel.js')!.includes('VAULTDESK_EXT_BRIDGE'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('/extension-panel?mode=extension-panel'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('PANEL_MOUNTED'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('scoreMacroForActiveTicket'));
   assert.ok(byPath.get('sidepanel.js')!.includes('registerDynamicPanelDomain'));
   assert.ok(byPath.get('sidepanel.js')!.includes('event.origin !== liveTargetOrigin'));
 

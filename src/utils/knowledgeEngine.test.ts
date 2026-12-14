@@ -133,6 +133,21 @@ test('matchQuickReplies matches newly baked-in Support Panel (/api/tickets/canne
     matchQuickReplies('No flash drive how to use OsMount virtual USB', BUILT_IN_QUICK_REPLIES)[0]?.id,
     'qr-panel-osmount-virtual-usb'
   );
+  assert.equal(
+    matchQuickReplies('When i use the spoofer and i use the cheat it says hwid miss match', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-hwid-mismatch-reset'
+  );
+
+  // Verify queryContext prunes unrelated playbooks & replies for fast latency while keeping HWID guidance
+  const focusedPrompt = buildHelpdeskSystemInstruction({
+    activeNotes: INITIAL_LOCAL_SHIFT_NOTES,
+    quickReplies: BUILT_IN_QUICK_REPLIES,
+    crawledPages: [],
+    todayIso: '2026-12-14',
+    queryContext: 'When i use the spoofer and i use the cheat it says hwid miss match krush sky temp spoofer',
+  });
+  assert.ok(focusedPrompt.length < 36000, `Expected pruned prompt < 36000 chars, got ${focusedPrompt.length}`);
+  assert.ok(focusedPrompt.includes('HWID Mismatch, HWID Reset & Missing Order Verification'));
 });
 
 test('scoreGuideUrls selects matching game and product documentation pages', () => {

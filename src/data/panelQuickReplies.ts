@@ -235,6 +235,16 @@ export const PANEL_CANNED_QUICK_REPLIES: QuickReply[] = [
     isBuiltIn: true,
   },
   {
+    id: 'qr-panel-hwid-mismatch-reset',
+    category: 'Troubleshooting & Intake',
+    scenario: 'HWID mismatch / HWID reset request (spoofer order & key verification)',
+    subtitle: 'Fix HWID mismatch after spoofing or verify order/key for an HWID reset',
+    reply:
+      'HWID mismatch happens if a temp spoofer is run before the cheat loader (always restart your PC to clear the temp spoof and open/log into the cheat first). If your key is locked to an older HWID and needs an HWID reset, please send your license key and the purchase email or invoice ID for the cheat order so we can locate it and reset your HWID.',
+    source: 'Shift Playbook (HWID Mismatch & Reset)',
+    isBuiltIn: true,
+  },
+  {
     id: 'qr-panel-val-hvci-conflict',
     category: 'Escalations & Software Updates',
     scenario: 'Valorant HVCI flag conflict explanation (DGN)',

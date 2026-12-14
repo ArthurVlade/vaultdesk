@@ -164,7 +164,7 @@ export function generateExtensionFiles(config: ExtensionConfig): GeneratedExtens
   );
 
   const hostPermissions = Array.from(
-    new Set([...panelMatches, `${vaultDeskOrigin}/*`, 'https://*.run.app/*'])
+    new Set([...panelMatches, `${vaultDeskOrigin}/*`, 'https://*.run.app/*', 'https://*.vercel.app/*'])
   );
 
   const manifestJson = JSON.stringify(
@@ -1098,7 +1098,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     <header class="topbar">
       <div class="brand">
         <span class="brand-name">VaultDesk</span>
-        <span class="brand-tag">v1.3</span>
+        <span class="brand-tag">v2.0</span>
       </div>
       <nav class="tabs" role="tablist">
         <button id="tab-assist" class="tab active" type="button">Assist</button>
@@ -1551,6 +1551,9 @@ async function readTicketFromPage(forcedTicketId) {
     ].filter(Boolean);
     el('ticket-meta').textContent = bits.join(' · ') || activeTicket.topic || 'Ready';
     setBanner('');
+    if (!el('view-macros').classList.contains('hidden')) {
+      renderMacrosList();
+    }
     return activeTicket;
   } catch {
     el('ticket-title').textContent = 'Support panel not open';
@@ -1888,21 +1891,59 @@ async function runBulkTicketExport() {
   }
 }
 
+function scoreMacroForActiveTicket(macro, ticket) {
+  if (!ticket) return 0;
+  const ticketBlob = [
+    ticket.product || '',
+    ticket.topic || '',
+    ...(Array.isArray(ticket.recentMessages) ? ticket.recentMessages.slice(-6).map((m) => m.text || '') : []),
+  ]
+    .join(' ')
+    .toLowerCase();
+  if (!ticketBlob.trim()) return 0;
+  const title = (macro.scenario || '').toLowerCase();
+  const body = (macro.reply || '').toLowerCase();
+  let score = 0;
+
+  if (/\\b(hwid|miss?\\s*match|reset\\s*hwid)\\b/.test(ticketBlob) && /\\b(hwid|reset|mismatch|spoofer)\\b/.test(title + ' ' + body)) {
+    score += 30;
+  }
+  const prodMatch = ticketBlob.match(/\\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush)\\b/);
+  if (prodMatch && (title + ' ' + body).includes(prodMatch[1])) {
+    score += 25;
+  }
+  if (/\\b(refund|paypal|code\\s*59|invoice|payment|crypto)\\b/.test(ticketBlob) && /\\b(refund|paypal|code\\s*59|invoice|payment|crypto)\\b/.test(title + ' ' + body)) {
+    score += 22;
+  }
+  const tokens = ticketBlob
+    .replace(/[^a-z0-9\\s]/g, ' ')
+    .split(/\\s+/)
+    .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'with', 'that', 'this', 'have', 'not', 'you', 'your', 'here', 'also', 'when', 'use'].includes(w));
+  for (const t of tokens) {
+    if (title.includes(t)) score += 7;
+    else if (body.includes(t)) score += 2;
+  }
+  return score;
+}
+
 async function renderMacrosList() {
   await refreshMacrosState();
   const list = el('macros-list');
   list.replaceChildren();
   const q = (el('macros-search').value || '').trim().toLowerCase();
-  const filtered = cachedPanelReplies.filter((r) => {
-    if (!q) return true;
-    return (
-      (r.scenario || '').toLowerCase().includes(q) ||
-      (r.reply || '').toLowerCase().includes(q) ||
-      (r.category || '').toLowerCase().includes(q)
-    );
-  });
+  const ranked = cachedPanelReplies
+    .filter((r) => {
+      if (!q) return true;
+      return (
+        (r.scenario || '').toLowerCase().includes(q) ||
+        (r.reply || '').toLowerCase().includes(q) ||
+        (r.category || '').toLowerCase().includes(q)
+      );
+    })
+    .map((r) => ({ macro: r, score: scoreMacroForActiveTicket(r, activeTicket) }))
+    .sort((a, b) => b.score - a.score);
 
-  if (filtered.length === 0) {
+  if (ranked.length === 0) {
     const p = document.createElement('p');
     p.className = 'muted';
     p.textContent =
@@ -1913,11 +1954,14 @@ async function renderMacrosList() {
     return;
   }
 
-  filtered.forEach((r) => {
+  ranked.forEach(({ macro: r, score }) => {
     const card = document.createElement('section');
-    card.className = 'card';
+    card.className = score >= 12 ? 'card closure-ready' : 'card';
     const title = document.createElement('strong');
-    title.textContent = r.scenario || 'Untitled macro';
+    title.textContent =
+      score >= 12 && activeTicket && activeTicket.ticketId
+        ? (r.scenario || 'Untitled macro') + '  ·  Relevant to #' + activeTicket.ticketId
+        : r.scenario || 'Untitled macro';
     const meta = document.createElement('p');
     meta.className = 'muted';
     meta.textContent = r.category || 'Support Panel Macro';
@@ -2247,12 +2291,19 @@ async function handleLiveBridgeRequest(action, payload) {
   return { ok: false, error: 'Unsupported bridge action.' };
 }
 
+let lastBridgeInitPayload = null;
+
 window.addEventListener('message', async (event) => {
   const frame = el('live-panel-frame');
   if (!frame || event.source !== frame.contentWindow) return;
   if (!liveTargetOrigin || event.origin !== liveTargetOrigin) return;
   const msg = event.data;
   if (!msg || typeof msg !== 'object' || msg.channel !== BRIDGE_CHANNEL) return;
+
+  if (msg.type === 'PANEL_MOUNTED' && lastBridgeInitPayload) {
+    postToLiveFrame(lastBridgeInitPayload);
+    return;
+  }
 
   if (msg.type === 'BRIDGE_ACK') {
     liveModeActive = true;
@@ -2292,35 +2343,48 @@ async function startLiveSidePanel() {
   try {
     liveTargetOrigin = new URL(baseUrl).origin;
   } catch {
-    el('live-mode-text').textContent = 'Local fallback mode (check VaultDesk URL in Settings).';
+    el('live-mode-text').textContent = 'Check VaultDesk Server URL in Settings.';
     return;
   }
 
   liveModeActive = false;
-  el('live-mode-text').textContent = 'Connecting to live auto-updating UI...';
+  el('live-mode-text').textContent = 'Connecting to VaultDesk live UI...';
   const panelDomainsList = await getAllPanelDomains();
+  lastBridgeInitPayload = {
+    type: 'BRIDGE_INIT',
+    shellVersion: SHELL_VERSION,
+    serverUrl: baseUrl,
+    autoAdvise: Boolean(stored.autoAdvise),
+    panelDomains: panelDomainsList,
+  };
 
   frame.onload = () => {
-    postToLiveFrame({
-      type: 'BRIDGE_INIT',
-      shellVersion: SHELL_VERSION,
-      serverUrl: baseUrl,
-      autoAdvise: Boolean(stored.autoAdvise),
-      panelDomains: panelDomainsList,
-    });
+    if (lastBridgeInitPayload) {
+      postToLiveFrame(lastBridgeInitPayload);
+    }
   };
 
   if (liveHandshakeTimer) clearTimeout(liveHandshakeTimer);
-  liveHandshakeTimer = setTimeout(() => {
+  liveHandshakeTimer = setTimeout(async () => {
     if (!liveModeActive) {
       el('live-shell-wrap').classList.add('hidden');
       el('local-fallback-shell').classList.remove('hidden');
+      try {
+        const health = await chrome.runtime.sendMessage({ type: 'VAULTDESK_HEALTH', serverUrl: baseUrl });
+        if (health && health.ok) {
+          el('live-mode-text').textContent =
+            'Connected (' + (health.via === 'tab-relay' ? 'preview tab-relay' : 'direct') + ') · Live AI & Macros active';
+          return;
+        }
+      } catch {
+        // fall through
+      }
       el('live-mode-text').textContent =
-        'Using local fallback (publish VaultDesk to Cloud Run for instant live auto-updates).';
+        'VaultDesk preview tab needed — open VaultDesk tab or click Retry Live.';
     }
   }, 4000);
 
-  frame.src = baseUrl + '/?mode=extension-panel&shell=' + encodeURIComponent(SHELL_VERSION);
+  frame.src = baseUrl + '/extension-panel?mode=extension-panel&shell=' + encodeURIComponent(SHELL_VERSION);
 }
 
 el('btn-retry-live').addEventListener('click', () => {
@@ -2371,7 +2435,7 @@ Configured Support Panel Domains: ${panelDomains.map((d) => `https://${d}`).join
 Configured VaultDesk Server URL : ${vaultDeskOrigin}
 
 WHY YOU ONLY INSTALL v2.0 ONCE
-- Live Auto-Updating UI : The Side Panel loads its UI directly from VaultDesk (/?mode=extension-panel), so every new UI button, filter, tab, playbook, and macro improvement updates AUTOMATICALLY without re-downloading or reloading!
+- Live Auto-Updating UI : The Side Panel loads its UI directly from VaultDesk (/extension-panel), so every new UI button, filter, tab, playbook, and macro improvement updates AUTOMATICALLY without re-downloading or reloading!
 - Add New Domains In-App: Need to add a 3rd support domain later? Add it inside Settings -> Active Support Panel Domains (Chrome prompts once and registers it automatically).
 - Automatic Fallback    : If the live frame cannot connect (for example, offline or preview sign-in), it seamlessly falls back to the built-in local Side Panel with tab-relay support.
 - Dual Panel Built-In   : Ready out-of-the-box for both cheatvault.net/support and skynox.pro/support.
@@ -2382,7 +2446,7 @@ HOW TO INSTALL (ONE-TIME SETUP)
 3. Enable "Developer mode" (top-right toggle).
 4. Click "Load unpacked" and select the unzipped folder (or click Reload once if replacing v1.x).
 5. Open cheatvault.net/support or skynox.pro/support, click any ticket, and open VaultDesk Copilot!
-   Tip: Publish VaultDesk to Cloud Run and put that published URL in VaultDesk Server URL for instant zero-tab auto-updating Live Mode.
+   Tip: Deploy VaultDesk to Vercel (https://your-app.vercel.app) or Cloud Run and paste that URL in Settings -> VaultDesk Server URL for instant zero-tab auto-updating Live Mode.
 
 PRIVACY & SECURITY GUARANTEES
 - Your Gemini API key stays strictly on the VaultDesk server — never inside the extension.

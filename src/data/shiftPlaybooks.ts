@@ -396,6 +396,22 @@ export const SHIFT_PLAYBOOKS: ShiftPlaybookEntry[] = [
       'Reseller Keys & Ticket Closure: Reseller keys must be handled via the reseller. Collect the 8-field Ban Report Form for ban reports. Always ask to close resolved tickets using a closure Quick Reply (and share https://www.trustpilot.com/review/cheatvault.net on smooth resolutions).',
     ],
   },
+  {
+    id: 'pb-hwid-mismatch-reset',
+    category: 'Spoofers & HWID',
+    product: 'All Cheats & Temp Spoofers (Sky Temp, Krush, etc.)',
+    game: 'All Games',
+    title: 'HWID Mismatch, HWID Reset & Missing Order Verification',
+    source: 'Shift Playbook (HWID Reset & Spoofer Order)',
+    summary:
+      'Running a temporary spoofer before logging into the cheat changes the PC HWID and causes an HWID mismatch error. If a genuine HWID reset is needed or the cheat order is missing from the current account, verify the key and purchase email/invoice.',
+    steps: [
+      'Spoofer Launch Order Rule: Always run/log into the cheat FIRST (not the temp spoofer first) unless a specific product guide explicitly states otherwise. If the customer spoofed first and got "HWID mismatch", tell them to restart their PC to clear the temporary spoof, then open the cheat first.',
+      'Genuine HWID Reset Request: If the customer changed PCs, reinstalled Windows, ran a perm spoofer, or still gets "HWID mismatch" after a reboot, ask for their license key plus their order/invoice ID (or purchase email) to verify ownership and process/escalate an HWID reset.',
+      'Missing Order on Current Guest Account: If the customer claims they also bought a cheat here but the current account only shows a spoofer order (e.g., Sky Temp Spoofer), they likely checked out under a different email or guest session. Ask for the email address, invoice ID, or payment receipt/license key used for the cheat purchase so staff can look up the order and handle the HWID reset.',
+      'Do NOT send the 10-screenshot intake list ("cheat no load") or generic update replies on a pure HWID mismatch / HWID reset / missing order ticket.',
+    ],
+  },
 ];
 
 export const SHIFT_PLAYBOOK_CATEGORIES = [
@@ -407,14 +423,14 @@ export const SHIFT_PLAYBOOK_CATEGORIES = [
   'Billing & NFA Policies',
 ] as const;
 
-export function serializeShiftPlaybooksForAI(): string {
+export function serializeShiftPlaybooksForAI(playbooks: ShiftPlaybookEntry[] = SHIFT_PLAYBOOKS): string {
   const lines: string[] = [
     `=== VERIFIED SHIFT PLAYBOOKS (DISTILLED FROM ${SHIFT_PLAYBOOK_CORPUS_COUNT} UNIQUE REAL TICKETS / ${SHIFT_PLAYBOOK_RECORDS_ANALYZED} RECORDS — PART OF PRIORITY 2 INTERNAL KNOWLEDGE) ===`,
     'Note: If any Priority 1 Live Note contradicts a playbook below, Priority 1 wins. For VPN recommendations, ALWAYS enforce Internal Support Guide p. 3 & p. 5 (avoid Cloudflare WARP; recommend ProtonVPN or Windscribe) and flag conflicts if public guides mention WARP.',
     '',
   ];
 
-  for (const pb of SHIFT_PLAYBOOKS) {
+  for (const pb of playbooks) {
     const scope = [pb.game, pb.product].filter(Boolean).join(' · ');
     lines.push(
       `[Playbook: ${pb.title} | Category: ${pb.category}${scope ? ` | Software: ${scope}` : ''} | Source: ${pb.source}]`

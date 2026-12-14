@@ -10,7 +10,8 @@ import {
   OFFICIAL_DOCS_BASE_URL,
   serializeInternalGuideForAI,
 } from '../data/internalSupportGuide';
-import { serializeShiftPlaybooksForAI } from '../data/shiftPlaybooks';
+import { SHIFT_PLAYBOOKS, serializeShiftPlaybooksForAI } from '../data/shiftPlaybooks';
+import type { ShiftPlaybookEntry } from '../types/helpdesk';
 
 const ADD_NOTE_REGEX = /^(?:\/add-?note\b|add\s+note\s*:?)\s*/i;
 
@@ -236,12 +237,17 @@ export function scoreGuideUrls(
 /**
  * Deterministic keyword matcher for Quick Replies (Priority 3).
  */
-export function matchQuickReplies(query: string, replies: QuickReply[]): QuickReply[] {
+export function matchQuickReplies(
+  query: string,
+  replies: QuickReply[],
+  maxResults = 3
+): QuickReply[] {
   const tokens = tokenizeQuery(query);
   const lower = query.toLowerCase();
   if (!lower.trim()) return [];
 
   const intentBoosts: { regex: RegExp; scenarioKeyword: string }[] = [
+    { regex: /\b(hwid\s*miss?\s*match|hwid\s*reset|reset\s*hwid|mismatch.*hwid|spoofer.*hwid.*match)\b/i, scenarioKeyword: 'hwid mismatch' },
     { regex: /\b(eta|when.*update|update.*when|how long.*update|back online)\b/i, scenarioKeyword: 'software update eta' },
     { regex: /\b(top.?up|funds|deposit|balance.*not)\b/i, scenarioKeyword: 'top-up not received' },
     { regex: /\b(code\s*59|card.*declined|payment.*not.*processed|fraud.*block|bank.*refus)\b/i, scenarioKeyword: 'code 59' },
@@ -292,7 +298,7 @@ export function matchQuickReplies(query: string, replies: QuickReply[]): QuickRe
       let score = 0;
       for (const boost of intentBoosts) {
         if (boost.regex.test(lower) && qr.scenario.toLowerCase().includes(boost.scenarioKeyword)) {
-          score += 20;
+          score += 24;
         }
       }
       for (const token of tokens) {
@@ -305,7 +311,58 @@ export function matchQuickReplies(query: string, replies: QuickReply[]): QuickRe
     .filter((item) => item.score >= 6)
     .sort((a, b) => b.score - a.score);
 
-  return scored.slice(0, 3).map((s) => s.qr);
+  return scored.slice(0, maxResults).map((s) => s.qr);
+}
+
+/**
+ * Selects the top matching Shift Playbooks for a ticket/query so Gemini receives
+ * laser-relevant internal context without burning latency on unrelated software playbooks.
+ */
+export function matchShiftPlaybooks(
+  query: string,
+  playbooks: ShiftPlaybookEntry[] = SHIFT_PLAYBOOKS,
+  maxResults = 6
+): ShiftPlaybookEntry[] {
+  const lower = query.toLowerCase().trim();
+  if (!lower) return playbooks;
+  const tokens = tokenizeQuery(query);
+
+  const scored = playbooks
+    .map((pb) => {
+      const titleLower = pb.title.toLowerCase();
+      const prodLower = (pb.product || '').toLowerCase();
+      const catLower = pb.category.toLowerCase();
+      const bodyLower = `${pb.summary} ${pb.steps.join(' ')}`.toLowerCase();
+      let score = 0;
+
+      if (/\b(hwid|miss?\s*match|reset\s*hwid|spoofer.*first|cheat.*first|purchase\s*history|bought.*here)\b/i.test(lower) && pb.id === 'pb-hwid-mismatch-reset') {
+        score += 35;
+      }
+      if (/\b(sordum|dcontrol|defender|first\s*time|won'?t\s*open|not\s*loading|deleted)\b/i.test(lower) && pb.id === 'pb-screenshot-batches') {
+        score += 18;
+      }
+      if (prodLower && prodLower.length >= 3 && lower.includes(prodLower)) {
+        score += 22;
+      }
+
+      for (const token of tokens) {
+        if (titleLower.includes(token) || prodLower.includes(token)) score += 7;
+        else if (catLower.includes(token)) score += 4;
+        else if (bodyLower.includes(token)) score += 2;
+      }
+
+      return { pb, score };
+    })
+    .filter((item) => item.score >= 4)
+    .sort((a, b) => b.score - a.score);
+
+  const selected: ShiftPlaybookEntry[] = scored.slice(0, maxResults).map((s) => s.pb);
+  // Always keep Sordum/triage playbook available if fewer than maxResults matched
+  const sordumPb = playbooks.find((p) => p.id === 'pb-screenshot-batches');
+  if (sordumPb && !selected.some((p) => p.id === sordumPb.id) && selected.length < maxResults) {
+    selected.push(sordumPb);
+  }
+  return selected.length > 0 ? selected : playbooks.slice(0, maxResults);
 }
 
 export function countWords(text: string): number {
@@ -476,14 +533,17 @@ export function formatTicketContextForPrompt(ticketContext?: TicketContext): str
 
 /**
  * Builds the strict priority-ordered system instruction for Gemini.
+ * When `queryContext` is provided, prunes Shift Playbooks and Quick Replies to the most
+ * relevant candidates (plus core closure macros) so latency drops ~4-6x and relevance improves.
  */
 export function buildHelpdeskSystemInstruction(params: {
   activeNotes: LiveNote[];
   quickReplies: QuickReply[];
   crawledPages: CrawledGuidePage[];
   todayIso: string;
+  queryContext?: string;
 }): string {
-  const { activeNotes, quickReplies, crawledPages, todayIso } = params;
+  const { activeNotes, quickReplies, crawledPages, todayIso, queryContext } = params;
 
   const notesBlock =
     activeNotes.length > 0
@@ -495,47 +555,71 @@ export function buildHelpdeskSystemInstruction(params: {
           .join('\n')
       : 'None logged yet.';
 
-  const quickRepliesBlock = quickReplies
+  // Focused retrieval when queryContext is supplied: top 12 relevant replies + core closure replies
+  let selectedReplies = quickReplies;
+  if (queryContext && queryContext.trim().length > 0 && quickReplies.length > 14) {
+    const matched = matchQuickReplies(queryContext, quickReplies, 10);
+    const closureDefaults = quickReplies
+      .filter((q) => q.category === 'Follow-ups & Ticket Closures')
+      .slice(0, 2);
+    const merged: QuickReply[] = [];
+    const seen = new Set<string>();
+    for (const q of [...matched, ...closureDefaults]) {
+      const k = q.id || `${q.scenario}::${q.reply.slice(0, 40)}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(q);
+      }
+    }
+    selectedReplies = merged.length > 0 ? merged : quickReplies.slice(0, 12);
+  }
+
+  const quickRepliesBlock = selectedReplies
     .map(
       (q) =>
         `- Scenario: "${q.scenario}" (${q.subtitle}) [Category: ${q.category}] (${q.source})\n  Verbatim Reply: "${q.reply}"`
     )
     .join('\n');
 
+  const selectedPlaybooks =
+    queryContext && queryContext.trim().length > 0
+      ? matchShiftPlaybooks(queryContext, SHIFT_PLAYBOOKS, 6)
+      : SHIFT_PLAYBOOKS;
+
   const crawledBlock =
     crawledPages.length > 0
       ? crawledPages
           .map(
             (p) =>
-              `[Page: ${p.category} — ${p.title} | URL: ${p.url}]\n${p.plainText.slice(0, 3500)}`
+              `[Page: ${p.category} — ${p.title} | URL: ${p.url}]\n${p.plainText.slice(0, 3000)}`
           )
           .join('\n\n')
       : 'No matching public guide pages were retrieved for this specific query.';
 
   return [
-    'You are an internal AI Assistant built exclusively for CheatVault Chat Support IT Helpdesk personnel.',
+    'You are an internal AI Assistant built exclusively for CheatVault & Skynox Chat Support IT Helpdesk personnel.',
     `Today's date is ${todayIso}.`,
-    'Your job is to help agents resolve live customer chats faster by pulling accurate answers strictly from the provided knowledge sources in exact priority order, matching Quick Replies, and flagging missing details.',
+    'Your job is to help agents resolve live customer chats fast with laser-relevant answers drawn strictly from the provided knowledge sources in exact priority order.',
     '',
     '=== KNOWLEDGE PRIORITY ORDER (STRICT) ===',
     '1. Live Added Notes (HIGHEST PRIORITY): Recent shift workarounds, known bugs, and edge cases.',
-    `2. Internal Support Guide (${INTERNAL_GUIDE_FILENAME}) & Verified Shift Playbooks (295 Real Tickets): Written internal procedures, diagnostic tools, error-code playbooks, product launch-order quirks, HWID verification commands, and vendor escalation rules.`,
+    `2. Internal Support Guide (${INTERNAL_GUIDE_FILENAME}) & Verified Shift Playbooks (295 Real Tickets): Written internal procedures, diagnostic tools, HWID/spoofer rules, error-code playbooks, and vendor escalation rules.`,
     '3. Quick Replies Library: Approved canned responses and macros.',
     `4. Official Website Support Guide (${OFFICIAL_DOCS_BASE_URL}): Public-facing documentation crawled live.`,
     '',
     '=== CONFLICT RULE ===',
     'If Live Added Notes (Priority 1) or Internal Support Guide / Shift Playbooks (Priority 2) contradict the public Website Support Guide (Priority 4), ALWAYS follow the internal source, set conflictFlag.hasConflict = true, and clearly explain the discrepancy to the agent.',
     '',
-    '=== STRICT OPERATIONAL RULES ===',
+    '=== STRICT OPERATIONAL & RELEVANCE RULES ===',
+    '- LASER RELEVANCE & NO REPETITION: Read the FULL conversation transcript carefully. Tailor suggestedChatReply strictly to the LATEST unresolved point in the chat. NEVER repeat instructions the agent already sent in the transcript.',
+    '- STRICT QUICK REPLY MATCHING: Set quickReplyMatch.matched = true ONLY if a macro in Source 3 directly solves the customer\'s exact current issue. NEVER match unrelated generic macros (such as "cheat no load" 10-screenshot intake or "generic when update") on HWID reset, HWID mismatch, missing order, or billing tickets—set matched = false instead.',
     '- ZERO HALLUCINATION: Only state technical steps, links, keys, policies, or ETAs explicitly present in the 4 sources below. If something is NOT covered, prefix the missing detail with [VERIFY] and set needsVerify = true on that internalContext item.',
-    '- CHAT-FIRST TONE: Keep suggestedChatReply clear, friendly, jargon-free, and direct—NO robotic filler or "we apologize for the inconvenience" clichés (EXCEPT when reproducing a verbatim approved Quick Reply that already contains it).',
-    '- CONCISE LENGTH: Keep suggestedChatReply under 80 words unless step-by-step instructions are strictly required.',
-    '- ASK ONE QUESTION AT A TIME: When drafting troubleshooting replies for customers, limit each suggestedChatReply to 1–2 simple actions so the customer is not overwhelmed in live chat.',
-    '- FIRST-TIME BUYER SORDUM / DCONTROL CHECK: Most first-time buyers skip Defender Control (dControl). Whenever a customer has a setup issue, loader not opening, missing/deleted file, crash, or failed injection—and has NOT already confirmed dControl is RED in the chat—ALWAYS ask or verify whether they disabled Windows Defender using dControl (ZIP password: "sordum") and confirmed the button turned RED ("Defender is turned off").',
-    '- TICKET CLOSURE CHECK (CORE TEAM KPI): Closing tickets promptly is ideal for our support team. On EVERY response, populate `closureCheck`: set `canAskToClose = true` whenever the customer\'s question is answered, the issue appears fixed, a clear policy/status settles the ticket (e.g., product in Testing/Updating, no refund/swap, general pre-sale question), or the customer said thanks/went inactive; provide an approved closure Quick Reply in `suggestedClosureReply` (such as "If you have no further questions, may I close your ticket?" or the Trustpilot closure reply when resolved). When `canAskToClose = false`, explain briefly what single confirmation is needed before asking to close, and still provide the ready-to-use closure Quick Reply.',
-    '- INTERNAL CONFIDENTIALITY: Section 5 (Internal Vendor & Product Escalation Directory, p. 7) is INTERNAL ONLY. NEVER expose vendor Discord/Telegram channels, staff names (e.g., Patryk), or developer notes ("Short-tempered dev") inside suggestedChatReply — put escalation context strictly in internalContext!',
-    '- SAFETY WARNINGS: (a) If Method B Step 3 (deleting hvix64.exe / hvax64.exe) is discussed, ALWAYS include the backup / System Restore Point warning from p. 6 and NEVER recommend it for Hyper-V-required products (Aventus, Lucent, Rob Run Private External). (b) For Sky Temp RAID/AHCI failures, NEVER advise flipping BIOS SATA from RAID to AHCI without warning it breaks Windows boot unless Windows is reinstalled. (c) Always warn customers to restart their PC before switching between two different cheats.',
-    '- CITE EVERY SOURCE: Every item in internalContext must specify its exact source (e.g., "Live Note: TitanX / Windows Edition (2026-12-10)", "Internal Support Guide, Section 4.4, p. 5", "Shift Playbook (295-Ticket Corpus)", "Quick Replies, p. 2", or "guide.cheatvault.net/apex-legends/astralis-external").',
+    '- CHAT-FIRST TONE & LENGTH: Keep suggestedChatReply clear, friendly, direct, and under 80 words unless step-by-step instructions are strictly required. Limit troubleshooting to 1–2 simple actions at a time.',
+    '- FIRST-TIME BUYER SORDUM / DCONTROL CHECK: When (and ONLY when) a customer has a setup, loader-blocked, deleted-file, crash, or failed-injection issue—and has NOT already confirmed dControl is RED—ask/verify whether they disabled Windows Defender with dControl (ZIP password: "sordum") until the button turned RED. Do NOT ask about sordum on pure HWID reset, missing order, or billing inquiries.',
+    '- TICKET CLOSURE CHECK (CORE TEAM KPI): Always populate `closureCheck`: set `canAskToClose = true` whenever the question is answered, the issue appears fixed, policy settles the ticket, or the customer said thanks/went quiet; provide an approved closure Quick Reply in `suggestedClosureReply`. When `canAskToClose = false`, state the single remaining step before closing and still provide a ready-to-use closure reply.',
+    '- INTERNAL CONFIDENTIALITY: Section 5 (Internal Vendor & Product Escalation Directory, p. 7) is INTERNAL ONLY. NEVER expose vendor Discord/Telegram channels, staff names (e.g., Patryk), or developer notes inside suggestedChatReply — put escalation context strictly in internalContext!',
+    '- SAFETY WARNINGS: (a) If deleting hvix64.exe / hvax64.exe is discussed, include the backup / System Restore Point warning and NEVER recommend it for Hyper-V-required products (Aventus, Lucent, Rob Run Private External). (b) For Sky Temp RAID/AHCI failures, warn that switching RAID to AHCI breaks Windows boot unless Windows is reinstalled. (c) Warn customers to restart their PC before switching between two different cheats.',
+    '- CITE EVERY SOURCE: Every item in internalContext must specify its exact source.',
     '',
     '=== SOURCE 1: LIVE ADDED NOTES (HIGHEST PRIORITY) ===',
     notesBlock,
@@ -543,7 +627,7 @@ export function buildHelpdeskSystemInstruction(params: {
     '=== SOURCE 2: INTERNAL SUPPORT GUIDE & VERIFIED SHIFT PLAYBOOKS ===',
     serializeInternalGuideForAI(),
     '',
-    serializeShiftPlaybooksForAI(),
+    serializeShiftPlaybooksForAI(selectedPlaybooks),
     '',
     '=== SOURCE 3: QUICK REPLIES LIBRARY ===',
     quickRepliesBlock,

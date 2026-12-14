@@ -271,7 +271,7 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                   type="url"
                   value={serverUrlInput}
                   onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="https://your-vaultdesk-url.run.app"
+                  placeholder="https://your-vaultdesk.vercel.app"
                   className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-600"
                 />
                 {!originCheck.ok && (
@@ -280,7 +280,7 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                   </p>
                 )}
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Tip: Use your published/shared VaultDesk URL so the extension keeps working across shifts.
+                  Tip: Deploy VaultDesk to Vercel (<code className="font-mono">https://your-app.vercel.app</code>) with <code className="font-mono">GEMINI_API_KEY</code> set for instant zero-tab Live Auto-Sync.
                 </p>
               </div>
             </div>
@@ -312,7 +312,7 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                 Open <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">chrome://extensions</code>, enable <strong className="font-semibold text-slate-900 dark:text-slate-100">Developer mode</strong>, and click <strong className="font-semibold text-slate-900 dark:text-slate-100">Load unpacked</strong> (or Reload).
               </li>
               <li>
-                For instant auto-updating Live Mode with zero extra tabs, <strong className="font-semibold text-slate-900 dark:text-slate-100">publish VaultDesk</strong> and paste your published URL in Settings. On AI Studio preview URLs, it falls back automatically using an open VaultDesk tab.
+                For instant auto-updating Live Mode with zero extra tabs, deploy VaultDesk to <strong className="font-semibold text-slate-900 dark:text-slate-100">Vercel</strong> (set <code className="font-mono text-xs">GEMINI_API_KEY</code> in Vercel Environment Variables) and paste your <code className="font-mono text-xs">*.vercel.app</code> URL in Settings. On AI Studio preview URLs, the extension automatically connects via an open VaultDesk tab.
               </li>
               <li>
                 Need to add a 3rd support domain later? Add it inside the extension&apos;s <strong className="font-semibold text-slate-900 dark:text-slate-100">Settings</strong> tab—no re-download required.

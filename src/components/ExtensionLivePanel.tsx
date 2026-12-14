@@ -350,8 +350,26 @@ export function ExtensionLivePanel() {
     };
 
     window.addEventListener('message', handleMessage);
+
+    // Notify parent shell that React has mounted and is ready for BRIDGE_INIT (eliminates onload race)
+    let pingCount = 0;
+    const sendMountedPing = () => {
+      if (extOriginRef.current || window.parent === window) return;
+      window.parent.postMessage({ channel: BRIDGE_CHANNEL, type: 'PANEL_MOUNTED' }, '*');
+    };
+    sendMountedPing();
+    const pingInterval = window.setInterval(() => {
+      pingCount += 1;
+      if (extOriginRef.current || pingCount >= 8) {
+        window.clearInterval(pingInterval);
+        return;
+      }
+      sendMountedPing();
+    }, 350);
+
     return () => {
       window.removeEventListener('message', handleMessage);
+      window.clearInterval(pingInterval);
       for (const pending of pendingCallsRef.current.values()) {
         window.clearTimeout(pending.timer);
       }
@@ -613,13 +631,49 @@ export function ExtensionLivePanel() {
     }
   };
 
-  const filteredMacros = useMemo(() => {
+  const rankedMacros = useMemo(() => {
     const q = macroSearch.trim().toLowerCase();
-    if (!q) return panelMacros;
-    return panelMacros.filter(
-      (m) => m.scenario.toLowerCase().includes(q) || m.reply.toLowerCase().includes(q)
-    );
-  }, [macroSearch, panelMacros]);
+    const ticketBlob = activeTicket
+      ? [
+          activeTicket.product || '',
+          activeTicket.topic || '',
+          ...(activeTicket.recentMessages || []).slice(-6).map((m) => m.text),
+        ]
+          .join(' ')
+          .toLowerCase()
+      : '';
+    const ticketTokens = ticketBlob
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'with', 'that', 'this', 'have', 'not', 'you', 'your', 'here', 'also', 'when', 'use'].includes(w));
+
+    const scoreMacro = (m: PanelQuickReplyItem): number => {
+      if (!ticketBlob) return 0;
+      const title = m.scenario.toLowerCase();
+      const body = m.reply.toLowerCase();
+      let s = 0;
+      if (/\b(hwid|miss?\s*match|reset\s*hwid)\b/.test(ticketBlob) && /\b(hwid|reset|mismatch|spoofer)\b/.test(`${title} ${body}`)) {
+        s += 30;
+      }
+      if (/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush)\b/.test(ticketBlob)) {
+        const prodMatch = ticketBlob.match(/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush)\b/);
+        if (prodMatch && `${title} ${body}`.includes(prodMatch[1])) s += 25;
+      }
+      if (/\b(refund|paypal|code\s*59|invoice|payment|crypto)\b/.test(ticketBlob) && /\b(refund|paypal|code\s*59|invoice|payment|crypto)\b/.test(`${title} ${body}`)) {
+        s += 22;
+      }
+      for (const t of ticketTokens) {
+        if (title.includes(t)) s += 7;
+        else if (body.includes(t)) s += 2;
+      }
+      return s;
+    };
+
+    return panelMacros
+      .filter((m) => !q || m.scenario.toLowerCase().includes(q) || m.reply.toLowerCase().includes(q))
+      .map((m) => ({ macro: m, score: scoreMacro(m) }))
+      .sort((a, b) => b.score - a.score);
+  }, [activeTicket, macroSearch, panelMacros]);
 
   const shellNeedsUpdate = Boolean(
     meta && compareSemver(shellVersion, meta.minShellVersion) < 0
@@ -960,13 +1014,22 @@ export function ExtensionLivePanel() {
               className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
             <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
-              {filteredMacros.map((m) => (
+              {rankedMacros.map(({ macro: m, score }) => (
                 <div
                   key={m.id}
-                  className="rounded-lg bg-slate-950 border border-slate-800 p-2.5 space-y-1.5"
+                  className={`rounded-lg bg-slate-950 border p-2.5 space-y-1.5 ${
+                    score >= 12 ? 'border-emerald-700/80' : 'border-slate-800'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-sky-300 truncate">{m.scenario}</span>
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-sky-300 truncate">{m.scenario}</span>
+                      {score >= 12 && activeTicket?.ticketId && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70 shrink-0">
+                          Relevant to #{activeTicket.ticketId}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -989,7 +1052,7 @@ export function ExtensionLivePanel() {
                   </p>
                 </div>
               ))}
-              {filteredMacros.length === 0 && (
+              {rankedMacros.length === 0 && (
                 <p className="text-xs text-slate-500 text-center py-4">
                   No captured panel replies yet — click Sync Panel on your support tab.
                 </p>
