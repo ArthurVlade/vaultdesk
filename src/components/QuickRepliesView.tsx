@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Plus, Search, Trash2, Upload } from 'lucide-react';
 import type { QuickReply, QuickReplyCategory } from '../types/helpdesk';
 import { ALLOWED_REPLY_CATEGORIES } from '../utils/validation';
 import { CopyButton } from './CopyButton';
@@ -10,6 +10,9 @@ interface QuickRepliesViewProps {
   isAdmin: boolean;
   onOpenAddModal: () => void;
   onDeleteCustomReply: (reply: QuickReply) => Promise<void>;
+  onImportQuickReplies: (
+    rawJson: string
+  ) => Promise<{ ok: boolean; importedCount: number; skippedCount: number; error?: string }>;
 }
 
 export function QuickRepliesView({
@@ -18,10 +21,45 @@ export function QuickRepliesView({
   isAdmin,
   onOpenAddModal,
   onDeleteCustomReply,
+  onImportQuickReplies,
 }: QuickRepliesViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | QuickReplyCategory>('All');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImporting(true);
+    setImportFeedback(null);
+    try {
+      const text = await file.text();
+      const result = await onImportQuickReplies(text);
+      if (result.ok) {
+        const skipNote = result.skippedCount > 0 ? ` (${result.skippedCount} duplicates skipped)` : '';
+        setImportFeedback({
+          kind: 'ok',
+          text: `Imported ${result.importedCount} panel quick ${result.importedCount === 1 ? 'reply' : 'replies'} into VaultDesk${skipNote}.`,
+        });
+      } else {
+        setImportFeedback({
+          kind: 'err',
+          text: result.error || 'Could not import quick replies from that JSON file.',
+        });
+      }
+    } catch {
+      setImportFeedback({
+        kind: 'err',
+        text: 'Could not read the selected file. Export vaultdesk-panel-quick-replies.json from the Chrome Extension first.',
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -60,18 +98,56 @@ export function QuickRepliesView({
               Quick Replies Library
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Canned responses from Section 1 of the Support Team Guide plus custom team macros. One click copies the message cleanly.
+              Canned responses from Section 1 of the Support Team Guide, custom team macros, and imported panel ⚡ replies.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-sky-700 hover:bg-sky-800 text-white dark:bg-sky-600 dark:hover:bg-sky-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>New Quick Reply</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => void handleFileChange(e)}
+              className="hidden"
+              aria-label="Import panel quick replies JSON file"
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              data-testid="import-panel-replies-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{importing ? 'Importing...' : 'Import Panel Replies (.json)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-sky-700 hover:bg-sky-800 text-white dark:bg-sky-600 dark:hover:bg-sky-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>New Quick Reply</span>
+            </button>
+          </div>
         </div>
+
+        {importFeedback && (
+          <div
+            role={importFeedback.kind === 'err' ? 'alert' : 'status'}
+            className={`rounded-lg px-4 py-3 border flex items-center gap-2.5 text-xs ${
+              importFeedback.kind === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70 text-emerald-900 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/70 text-rose-800 dark:text-rose-200'
+            }`}
+          >
+            {importFeedback.kind === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
+            )}
+            <span>{importFeedback.text}</span>
+          </div>
+        )}
 
         {/* Search & Category Filter */}
         <div className="space-y-3">

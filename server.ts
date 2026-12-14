@@ -154,76 +154,173 @@ async function getSitemapEntries(forceRefresh = false): Promise<{ entries: Crawl
   return { entries, fetchedAt: new Date(now).toISOString() };
 }
 
+function cleanGuideText(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function parseDocusaurusHtml(url: string, html: string, lastmod?: string): CrawledGuidePage {
   const $ = cheerio.load(html);
   const { category, title: slugTitle } = parseGuideSlug(url);
 
   // Strip non-content chrome
-  $('script, style, noscript, nav, footer, .pagination-nav, .theme-doc-breadcrumbs, .theme-doc-toc-mobile, .theme-edit-this-page, button').remove();
+  $(
+    'script, style, noscript, nav, footer, .pagination-nav, .theme-doc-breadcrumbs, .theme-doc-toc-mobile, .theme-edit-this-page, button, .hash-link'
+  ).remove();
 
   const article = $('article .markdown, article, main').first();
-  const h1Text = article.find('h1').first().text().replace(/\s+/g, ' ').trim();
-  const docTitle = h1Text || $('title').first().text().replace(/\s*\|\s*CheatVault.*$/i, '').trim() || slugTitle;
+  const h1Text = cleanGuideText(article.find('h1').first().text());
+  const docTitle =
+    h1Text ||
+    cleanGuideText($('title').first().text().replace(/\s*\|\s*CheatVault.*$/i, '')) ||
+    slugTitle;
 
-  const sections: CrawledGuidePage['sections'] = [];
-  let currentSection = {
-    heading: docTitle,
-    paragraphs: [] as string[],
-    listItems: [] as string[],
-    codeBlocks: [] as string[],
+  type ParsedSection = CrawledGuidePage['sections'][number];
+  const createSection = (heading: string): ParsedSection => ({
+    heading,
+    paragraphs: [],
+    listItems: [],
+    codeBlocks: [],
+    blocks: [],
+    links: [],
+  });
+
+  const sections: ParsedSection[] = [];
+  let currentSection = createSection(docTitle);
+
+  const hasContent = (sec: ParsedSection) =>
+    sec.paragraphs.length > 0 ||
+    sec.listItems.length > 0 ||
+    sec.codeBlocks.length > 0 ||
+    (sec.blocks?.length ?? 0) > 0;
+
+  const extractLinksFrom = (node: cheerio.Cheerio<any>, target: NonNullable<ParsedSection['links']>) => {
+    node.find('a[href]').each((_, aEl) => {
+      const rawHref = $(aEl).attr('href') || '';
+      const label = cleanGuideText($(aEl).text());
+      if (!rawHref || rawHref.startsWith('#') || !label) return;
+      try {
+        const resolved = new URL(rawHref, url).toString();
+        if (!/^https?:\/\//i.test(resolved)) return;
+        if (!target.some((l) => l.href === resolved)) {
+          target.push({ label: label.slice(0, 90), href: resolved });
+        }
+      } catch {
+        // ignore invalid href
+      }
+    });
   };
 
-  article.find('h2, h3, h4, p, li, pre').each((_, el) => {
+  // Walk direct/structured content nodes in exact document reading order without double-counting <p> inside <li> or admonitions
+  article.find('h2, h3, h4, p, ol, ul, pre, .theme-admonition, .alert, blockquote').each((_, el) => {
+    const $el = $(el);
     const tag = el.tagName.toLowerCase();
-    const text = $(el).text().replace(/\s+/g, ' ').trim();
-    if (!text) return;
+
+    // Skip nested descendants already handled by parent ol/ul/admonition/blockquote
+    if ($el.parents('ol, ul, pre, .theme-admonition, .alert, blockquote').length > 0) {
+      return;
+    }
 
     if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
-      if (
-        currentSection.paragraphs.length > 0 ||
-        currentSection.listItems.length > 0 ||
-        currentSection.codeBlocks.length > 0
-      ) {
+      const heading = cleanGuideText($el.text()).replace(/^#+\s*/, '');
+      if (!heading) return;
+      if (hasContent(currentSection)) {
         sections.push(currentSection);
       }
-      currentSection = {
-        heading: text.replace(/^#+\s*/, ''),
-        paragraphs: [],
-        listItems: [],
-        codeBlocks: [],
-      };
-    } else if (tag === 'pre') {
-      const codeText = $(el).text().trim();
+      currentSection = createSection(heading);
+      return;
+    }
+
+    if ($el.hasClass('theme-admonition') || $el.hasClass('alert') || tag === 'blockquote') {
+      const headingEl = $el.find('[class*="admonitionHeading"]').first();
+      const contentEl = $el.find('[class*="admonitionContent"]').first();
+      let text = '';
+      if (headingEl.length > 0 && contentEl.length > 0) {
+        const head = cleanGuideText(headingEl.text()).replace(/^!+|!+$/g, '').trim();
+        const body = cleanGuideText(contentEl.text());
+        text = head && body ? `${head}: ${body}` : head || body;
+      } else {
+        text = cleanGuideText($el.text());
+      }
+      if (!text) return;
+      const cls = ($el.attr('class') || '').toLowerCase();
+      const tone: 'info' | 'warning' | 'danger' | 'tip' = cls.includes('danger')
+        ? 'danger'
+        : cls.includes('caution') || cls.includes('warning')
+          ? 'warning'
+          : cls.includes('tip') || cls.includes('success')
+            ? 'tip'
+            : 'info';
+      currentSection.blocks!.push({ type: 'callout', text: text.slice(0, 900), tone });
+      currentSection.paragraphs.push(text.slice(0, 800));
+      extractLinksFrom($el, currentSection.links!);
+      return;
+    }
+
+    if (tag === 'pre') {
+      const codeText = $el.text().replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
       if (codeText && !currentSection.codeBlocks.includes(codeText)) {
         currentSection.codeBlocks.push(codeText.slice(0, 1200));
+        currentSection.blocks!.push({ type: 'code', text: codeText.slice(0, 1200) });
       }
-    } else if (tag === 'li') {
-      if (currentSection.listItems.length < 40) {
-        currentSection.listItems.push(text.slice(0, 600));
+      return;
+    }
+
+    if (tag === 'ol' || tag === 'ul') {
+      const items: string[] = [];
+      $el.children('li').each((__, liEl) => {
+        const liText = cleanGuideText($(liEl).text());
+        if (liText && items.length < 40) {
+          items.push(liText.slice(0, 600));
+          if (currentSection.listItems.length < 40) {
+            currentSection.listItems.push(liText.slice(0, 600));
+          }
+        }
+      });
+      if (items.length > 0) {
+        currentSection.blocks!.push({
+          type: tag === 'ol' ? 'ordered_list' : 'unordered_list',
+          items,
+        });
+        extractLinksFrom($el, currentSection.links!);
       }
-    } else if (tag === 'p') {
+      return;
+    }
+
+    if (tag === 'p') {
+      const text = cleanGuideText($el.text());
+      if (!text) return;
       if (currentSection.paragraphs.length < 30) {
         currentSection.paragraphs.push(text.slice(0, 800));
       }
+      currentSection.blocks!.push({ type: 'paragraph', text: text.slice(0, 800) });
+      extractLinksFrom($el, currentSection.links!);
     }
   });
 
-  if (
-    currentSection.paragraphs.length > 0 ||
-    currentSection.listItems.length > 0 ||
-    currentSection.codeBlocks.length > 0
-  ) {
+  if (hasContent(currentSection)) {
     sections.push(currentSection);
   }
 
   const plainParts: string[] = [];
   for (const sec of sections) {
     plainParts.push(`## ${sec.heading}`);
-    for (const p of sec.paragraphs) plainParts.push(p);
-    for (const li of sec.listItems) plainParts.push(`- ${li}`);
-    for (const cb of sec.codeBlocks) plainParts.push(`\`\`\`\n${cb}\n\`\`\``);
+    for (const blk of sec.blocks || []) {
+      if (blk.type === 'paragraph' && blk.text) plainParts.push(blk.text);
+      else if (blk.type === 'callout' && blk.text) plainParts.push(`[NOTE] ${blk.text}`);
+      else if (blk.type === 'ordered_list' && blk.items) {
+        blk.items.forEach((it, idx) => plainParts.push(`${idx + 1}. ${it}`));
+      } else if (blk.type === 'unordered_list' && blk.items) {
+        blk.items.forEach((it) => plainParts.push(`- ${it}`));
+      } else if (blk.type === 'code' && blk.text) {
+        plainParts.push(`\`\`\`\n${blk.text}\n\`\`\``);
+      }
+    }
   }
-  const plainText = plainParts.join('\n').trim() || article.text().replace(/\s+/g, ' ').trim().slice(0, 5000);
+  const plainText =
+    plainParts.join('\n').trim() || cleanGuideText(article.text()).slice(0, 5000);
   const excerpt =
     sections[0]?.paragraphs[0] ||
     sections[0]?.listItems[0] ||
@@ -318,6 +415,29 @@ const ASSIST_RESPONSE_SCHEMA = {
         required: ['point', 'source'],
       },
     },
+    closureCheck: {
+      type: Type.OBJECT,
+      description:
+        'Always evaluate whether this ticket is ready to ask the customer to close using an approved closure Quick Reply, because closing resolved tickets is a primary team goal.',
+      properties: {
+        canAskToClose: {
+          type: Type.BOOLEAN,
+          description:
+            'True if the question is answered, issue appears resolved, policy settles the ticket (e.g., product in Testing/Updating, no refund/swap), or the customer said thanks / went quiet.',
+        },
+        reason: {
+          type: Type.STRING,
+          description:
+            'Short 1-sentence reason for the agent explaining why to ask to close now or what single check remains before closing.',
+        },
+        suggestedClosureReply: {
+          type: Type.STRING,
+          description:
+            'Ready-to-send closure Quick Reply (e.g., "If you have no further questions, may I close your ticket?" or the Trustpilot closure reply when resolved).',
+        },
+      },
+      required: ['canAskToClose', 'reason', 'suggestedClosureReply'],
+    },
     conflictFlag: {
       type: Type.OBJECT,
       properties: {
@@ -341,7 +461,7 @@ const ASSIST_RESPONSE_SCHEMA = {
       required: ['hasConflict'],
     },
   },
-  required: ['quickReplyMatch', 'suggestedChatReply', 'internalContext', 'conflictFlag'],
+  required: ['quickReplyMatch', 'suggestedChatReply', 'internalContext', 'closureCheck', 'conflictFlag'],
 };
 
 const NOTE_EXTRACTION_SCHEMA = {
@@ -371,9 +491,9 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '1mb' }));
 
-  // Scoped CORS for VaultDesk Chrome Extension (allows chrome-extension://<id> without credentials)
+  // Scoped CORS for VaultDesk Chrome Extension (strictly allowlisted extension IDs & localhost)
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
     if (
@@ -382,9 +502,11 @@ async function startServer() {
         /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
     ) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+      res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -393,9 +515,36 @@ async function startServer() {
     next();
   });
 
+  // Allow Chrome Extension Side Panel iframe to embed VaultDesk Live Panel only (not arbitrary websites)
+  app.use((req, res, next) => {
+    if (req.path === '/extension-panel' || req.query.mode === 'extension-panel') {
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self' chrome-extension://*");
+    }
+    next();
+  });
+
   // Health endpoint
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'VaultDesk' });
+  });
+
+  // Extension live metadata & auto-update manifest check
+  app.get('/api/extension/meta', (_req, res) => {
+    res.json({
+      shellVersion: '2.0.0',
+      minShellVersion: '2.0.0',
+      liveUiVersion: '2026.12.14-live-1',
+      supportedPanels: ['cheatvault.net', 'skynox.pro'],
+      cannedEndpoints: [
+        '/api/tickets/canned',
+        '/api/quick-replies',
+        '/api/canned-responses',
+        '/api/support/quick-replies',
+        '/api/replies',
+        '/api/macros',
+        '/api/tickets/quick-replies',
+      ],
+    });
   });
 
   // Live crawled index of https://guide.cheatvault.net/
@@ -578,8 +727,18 @@ async function startServer() {
 
       const incomingReplies = (Array.isArray(body.quickReplies) ? body.quickReplies : [])
         .filter((q): q is QuickReply => Boolean(q && typeof q === 'object' && typeof q.reply === 'string'))
-        .slice(0, 80);
-      const quickReplies = incomingReplies.length > 0 ? incomingReplies : BUILT_IN_QUICK_REPLIES;
+        .slice(0, 150);
+      // Merge extension/panel synced replies with built-in macros cleanly without duplicates
+      const mergedQuickReplies: QuickReply[] = [];
+      const seenReplyKeys = new Set<string>();
+      for (const qr of [...incomingReplies, ...BUILT_IN_QUICK_REPLIES]) {
+        const key = `${(qr.scenario || '').toLowerCase().trim()}::${qr.reply.slice(0, 80).toLowerCase().trim()}`;
+        if (!seenReplyKeys.has(key)) {
+          seenReplyKeys.add(key);
+          mergedQuickReplies.push(qr);
+        }
+      }
+      const quickReplies = mergedQuickReplies.slice(0, 150);
 
       const history = (Array.isArray(body.history) ? body.history : [])
         .filter(
@@ -699,6 +858,11 @@ async function startServer() {
         quickReplyMatch: parsed.quickReplyMatch ?? { matched: false },
         suggestedChatReply: parsed.suggestedChatReply ?? '',
         internalContext: Array.isArray(parsed.internalContext) ? parsed.internalContext : [],
+        closureCheck: parsed.closureCheck ?? {
+          canAskToClose: false,
+          reason: 'Wait for customer confirmation before closing the ticket.',
+          suggestedClosureReply: 'If you have no further questions, may I close your ticket?',
+        },
         conflictFlag: parsed.conflictFlag ?? { hasConflict: false },
         crawledSourcesUsed: crawledPages.map((p) => ({
           title: `${p.category} — ${p.title}`,

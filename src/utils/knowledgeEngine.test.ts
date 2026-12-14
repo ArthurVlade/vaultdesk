@@ -9,10 +9,15 @@ import {
   matchQuickReplies,
   parseGuideSlug,
   parseNoteFallback,
+  parsePanelQuickRepliesImport,
   scoreGuideUrls,
   validateGuideUrl,
 } from './knowledgeEngine';
-import { BUILT_IN_QUICK_REPLIES, INITIAL_LOCAL_SHIFT_NOTES } from '../data/internalSupportGuide';
+import {
+  BUILT_IN_QUICK_REPLIES,
+  INITIAL_LOCAL_SHIFT_NOTES,
+  INITIAL_TRIAGE_QUESTIONS,
+} from '../data/internalSupportGuide';
 import type { CrawledGuideEntry } from '../types/helpdesk';
 
 test('detectAddNoteCommand recognizes /add-note and Add note: prefixes', () => {
@@ -97,6 +102,39 @@ test('matchQuickReplies prioritizes exact scenario intents including 295-ticket 
   assert.equal(dcontrolMatches[0]?.id, 'qr-dcontrol-setup');
 });
 
+test('matchQuickReplies matches newly baked-in Support Panel (/api/tickets/canned) macros', () => {
+  assert.ok(BUILT_IN_QUICK_REPLIES.length >= 59);
+
+  assert.equal(
+    matchQuickReplies('Customer has FROST 25H2 Windows 11 issue', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-frost-25h2'
+  );
+  assert.equal(
+    matchQuickReplies('Getting 0x1412 error on Spectrum loader', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-spectrum-0x1412'
+  );
+  assert.equal(
+    matchQuickReplies('CRIMSON menu not showing in game', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-crimson-no-menu'
+  );
+  assert.equal(
+    matchQuickReplies('Rust Serenity says Required resource not found', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-serenity-required-resource'
+  );
+  assert.equal(
+    matchQuickReplies('Valorant HVCI conflict after previous HWID ban', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-val-hvci-conflict'
+  );
+  assert.equal(
+    matchQuickReplies('PC crashed with DPC WatchDog Violation BSOD', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-dpc-watchdog'
+  );
+  assert.equal(
+    matchQuickReplies('No flash drive how to use OsMount virtual USB', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-osmount-virtual-usb'
+  );
+});
+
 test('scoreGuideUrls selects matching game and product documentation pages', () => {
   const sampleEntries: CrawledGuideEntry[] = [
     {
@@ -167,5 +205,49 @@ test('buildHelpdeskSystemInstruction orders sources 1 through 4 and includes 295
   assert.ok(prompt.includes('sordum'));
   assert.ok(prompt.includes('Get-CimInstance Win32_ComputerSystemProduct'));
   assert.ok(prompt.includes('Unlock All (R6 Siege)'));
+  assert.ok(prompt.includes('FIRST-TIME BUYER SORDUM / DCONTROL CHECK'));
+  assert.ok(prompt.includes('TICKET CLOSURE CHECK'));
   assert.equal(countWords('One two three four'), 4);
+});
+
+test('INITIAL_TRIAGE_QUESTIONS explicitly asks first-time buyers about Defender Control (sordum)', () => {
+  assert.equal(INITIAL_TRIAGE_QUESTIONS.length, 6);
+  assert.ok(
+    INITIAL_TRIAGE_QUESTIONS.some((q) => /sordum/i.test(q) && /dcontrol|defender control/i.test(q))
+  );
+});
+
+test('parsePanelQuickRepliesImport cleans HTML, categorizes, deduplicates, and rejects invalid JSON', () => {
+  const sampleJson = JSON.stringify({
+    replies: [
+      {
+        title: '0x1412 spectrum error DGN',
+        content: '<p>download this fixer</p><p>link : https://mega.nz/file/demo</p>',
+      },
+      {
+        title: '0x1412 spectrum error DGN',
+        content: '<p>download this fixer</p><p>link : https://mega.nz/file/demo</p>',
+      },
+      {
+        title: 'ban form',
+        content: '<p>we&#39;re very sorry to hear about your banned, please fill out the ban report form.</p>',
+      },
+      {
+        title: 'close ticket',
+        content: '<p>Is there anything else I can help with, or may I go ahead and close this ticket?</p>',
+      },
+    ],
+  });
+
+  const parsed = parsePanelQuickRepliesImport(sampleJson);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.replies.length, 3);
+  assert.equal(parsed.replies[0].scenario, '0x1412 spectrum error DGN');
+  assert.equal(parsed.replies[0].reply, 'download this fixer\nlink : https://mega.nz/file/demo');
+  assert.equal(parsed.replies[0].category, 'Troubleshooting & Intake');
+  assert.equal(parsed.replies[1].category, 'Escalations & Software Updates');
+  assert.equal(parsed.replies[2].category, 'Follow-ups & Ticket Closures');
+
+  const bad = parsePanelQuickRepliesImport('{not valid json');
+  assert.equal(bad.ok, false);
 });

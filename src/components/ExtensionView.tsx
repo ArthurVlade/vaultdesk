@@ -13,7 +13,7 @@ import type { LiveNote, QuickReply, StructuredAssistResponse, TicketContext } fr
 import {
   buildZipArchive,
   generateExtensionFiles,
-  normalizePanelDomain,
+  normalizePanelDomains,
   normalizeVaultDeskOrigin,
 } from '../utils/extensionBuilder';
 import { CopyButton } from './CopyButton';
@@ -100,7 +100,7 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
       ? window.location.origin
       : 'https://localhost:3000';
 
-  const [panelDomainInput, setPanelDomainInput] = useState('cheatvault.net');
+  const [panelDomainInput, setPanelDomainInput] = useState('cheatvault.net, skynox.pro');
   const [serverUrlInput, setServerUrlInput] = useState(defaultOrigin);
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
@@ -112,13 +112,18 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
   const [simResult, setSimResult] = useState<StructuredAssistResponse | null>(null);
   const [mockReplyBox, setMockReplyBox] = useState('');
 
-  const domainCheck = useMemo(() => normalizePanelDomain(panelDomainInput), [panelDomainInput]);
+  const domainCheck = useMemo(() => normalizePanelDomains(panelDomainInput), [panelDomainInput]);
   const originCheck = useMemo(() => normalizeVaultDeskOrigin(serverUrlInput), [serverUrlInput]);
   const configValid = domainCheck.ok && originCheck.ok;
 
   const generatedFiles = useMemo(() => {
+    const domains =
+      domainCheck.ok && domainCheck.domains.length > 0
+        ? domainCheck.domains
+        : ['cheatvault.net', 'skynox.pro'];
     return generateExtensionFiles({
-      panelDomain: domainCheck.ok && domainCheck.domain ? domainCheck.domain : 'cheatvault.net',
+      panelDomain: domains[0],
+      panelDomains: domains,
       vaultDeskUrl: originCheck.ok && originCheck.origin ? originCheck.origin : defaultOrigin,
     });
   }, [domainCheck, originCheck, defaultOrigin]);
@@ -144,7 +149,9 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    setDownloadFeedback('Downloaded vaultdesk-chrome-extension.zip (7 files ready for Load Unpacked).');
+    setDownloadFeedback(
+      `Downloaded vaultdesk-chrome-extension.zip (${generatedFiles.length} files · v2.0 auto-updating shell for cheatvault.net + skynox.pro).`
+    );
     window.setTimeout(() => setDownloadFeedback(null), 5000);
   };
 
@@ -181,13 +188,13 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
           <div className="space-y-1">
             <p className="text-xs text-sky-700 dark:text-sky-400 font-medium">
-              Manifest V3 Side Panel Extension · Live Panel Integration
+              Manifest V3 Side Panel Extension v2.0 · Auto-Updating Live UI · CheatVault &amp; Skynox
             </p>
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50 font-display">
               VaultDesk Chrome Extension Copilot
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-              Docks directly beside your in-house support inbox, reads the active ticket transcript, redacts sensitive fields locally, and drafts ready-to-insert replies using all 295-ticket playbooks.
+              Install this v2.0 shell once—its Side Panel loads live directly from VaultDesk so UI improvements, playbooks, quick replies, and bulk-export upgrades update automatically without re-downloading.
             </p>
           </div>
           <button
@@ -220,7 +227,7 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                 1. Configure Extension Targets
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Permissions are strictly scoped to these two origins inside manifest.json.
+                Permissions are strictly scoped to these support panel domains and your VaultDesk server inside manifest.json.
               </p>
             </div>
 
@@ -230,19 +237,24 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                   htmlFor="ext-panel-domain"
                   className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
-                  Support Panel Domain
+                  Support Panel Domains (comma-separated)
                 </label>
                 <input
                   id="ext-panel-domain"
                   type="text"
                   value={panelDomainInput}
                   onChange={(e) => setPanelDomainInput(e.target.value)}
-                  placeholder="cheatvault.net"
+                  placeholder="cheatvault.net, skynox.pro"
                   className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-600"
                 />
-                {!domainCheck.ok && (
+                {!domainCheck.ok ? (
                   <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
                     {domainCheck.error}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Both <code className="font-mono">cheatvault.net/support</code> and{' '}
+                    <code className="font-mono">skynox.pro/support</code> are included by default.
                   </p>
                 )}
               </div>
@@ -276,8 +288,8 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
             <div className="rounded-lg p-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                Built-in privacy guard (v1.1): drops <code className="font-mono">cv_invoices</code>,{' '}
-                <code className="font-mono">cv_orders</code>, emails, IPs, hyphenated/hex license keys, NFA keys, and labeled or standalone RustDesk/AnyDesk IDs locally before calling VaultDesk, and never auto-sends replies.
+                Built-in privacy guard (v1.3): drops <code className="font-mono">cv_invoices</code>,{' '}
+                <code className="font-mono">cv_orders</code>, emails, IPs, hyphenated/hex license keys, NFA keys, and labeled or standalone RustDesk/AnyDesk IDs locally on both Live Assist and Bulk Ticket Export, and never auto-sends replies.
               </span>
             </div>
           </section>
@@ -285,25 +297,25 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
           <section className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 font-display">
-                2. Install in Chrome (Load Unpacked)
+                2. One-Time Install (v2.0 Auto-Updating Shell)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Takes under 30 seconds — no Chrome Web Store approval needed for internal team use.
+                After loading v2.0 once, future Side Panel UI, playbook, and macro improvements sync live from VaultDesk automatically.
               </p>
             </div>
 
             <ol className="list-decimal list-inside space-y-2.5 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               <li>
-                Click <strong className="font-semibold text-slate-900 dark:text-slate-100">Download Extension (.zip)</strong> and extract the <code className="font-mono text-xs">vaultdesk-copilot</code> folder to a permanent location.
+                Click <strong className="font-semibold text-slate-900 dark:text-slate-100">Download Extension (.zip)</strong> and extract the <code className="font-mono text-xs">vaultdesk-copilot</code> folder (overwrite your old folder this one time).
               </li>
               <li>
-                Open <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">chrome://extensions</code> in Chrome and toggle <strong className="font-semibold text-slate-900 dark:text-slate-100">Developer mode</strong> ON (top-right).
+                Open <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">chrome://extensions</code>, enable <strong className="font-semibold text-slate-900 dark:text-slate-100">Developer mode</strong>, and click <strong className="font-semibold text-slate-900 dark:text-slate-100">Load unpacked</strong> (or Reload).
               </li>
               <li>
-                Click <strong className="font-semibold text-slate-900 dark:text-slate-100">Load unpacked</strong> and select the extracted folder containing <code className="font-mono text-xs">manifest.json</code>.
+                For instant auto-updating Live Mode with zero extra tabs, <strong className="font-semibold text-slate-900 dark:text-slate-100">publish VaultDesk</strong> and paste your published URL in Settings. On AI Studio preview URLs, it falls back automatically using an open VaultDesk tab.
               </li>
               <li>
-                Open your support panel, click any ticket, and click the <strong className="font-semibold text-slate-900 dark:text-slate-100">VaultDesk Copilot</strong> toolbar icon to open the docked Side Panel.
+                Need to add a 3rd support domain later? Add it inside the extension&apos;s <strong className="font-semibold text-slate-900 dark:text-slate-100">Settings</strong> tab—no re-download required.
               </li>
             </ol>
           </section>
@@ -466,6 +478,37 @@ export function ExtensionView({ activeNotes, allQuickReplies }: ExtensionViewPro
                       {simResult.suggestedChatReply}
                     </p>
                   </div>
+
+                  {simResult.closureCheck && simResult.closureCheck.suggestedClosureReply && (
+                    <div
+                      className={`rounded-lg border p-3 space-y-2 ${
+                        simResult.closureCheck.canAskToClose
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70'
+                          : 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {simResult.closureCheck.canAskToClose
+                            ? 'Ticket Closure Check · Ready to Ask to Close'
+                            : 'Ticket Closure Check · Confirm Fix First'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMockReplyBox(simResult.closureCheck!.suggestedClosureReply)}
+                          className="px-2 py-1 text-[11px] font-semibold rounded-md bg-slate-900 hover:bg-slate-800 text-white dark:bg-sky-600 dark:hover:bg-sky-500 cursor-pointer whitespace-nowrap"
+                        >
+                          Insert Close Reply
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                        {simResult.closureCheck.reason}
+                      </p>
+                      <p className="text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                        {simResult.closureCheck.suggestedClosureReply}
+                      </p>
+                    </div>
+                  )}
 
                   {simResult.internalContext.length > 0 && (
                     <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-2">

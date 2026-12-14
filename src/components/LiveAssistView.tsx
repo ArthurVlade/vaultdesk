@@ -457,7 +457,7 @@ export function LiveAssistView({
                   Initial Triage Questions
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  5 intake questions · Sec 3.1
+                  6 questions · includes sordum check
                 </p>
               </div>
               <CopyButton
@@ -642,6 +642,54 @@ function StructuredAssistantCard({
           </div>
         )}
       </div>
+
+      {/* 4. Ticket Closure Check Prompt */}
+      {structured.closureCheck && (
+        <div
+          data-testid="closure-check-card"
+          className={`p-4 sm:px-5 rounded-b-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            structured.closureCheck.canAskToClose
+              ? 'bg-emerald-50/70 dark:bg-emerald-950/25'
+              : 'bg-white dark:bg-slate-900'
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-semibold font-display">
+              <CheckCircle2
+                className={`w-4 h-4 shrink-0 ${
+                  structured.closureCheck.canAskToClose
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-400 dark:text-slate-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={
+                  structured.closureCheck.canAskToClose
+                    ? 'text-emerald-900 dark:text-emerald-200'
+                    : 'text-slate-700 dark:text-slate-300'
+                }
+              >
+                {structured.closureCheck.canAskToClose
+                  ? 'Ticket Closure Check — Ready to ask to close'
+                  : 'Ticket Closure Check — Confirm resolution first'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              {structured.closureCheck.reason}
+            </p>
+            <p className="text-xs text-slate-800 dark:text-slate-200 italic">
+              &ldquo;{structured.closureCheck.suggestedClosureReply}&rdquo;
+            </p>
+          </div>
+          <CopyButton
+            text={structured.closureCheck.suggestedClosureReply}
+            label="Copy Close Reply"
+            ariaLabel="Copy suggested ticket closure quick reply"
+            variant={structured.closureCheck.canAskToClose ? 'primary' : 'subtle'}
+          />
+        </div>
+      )}
     </article>
   );
 }

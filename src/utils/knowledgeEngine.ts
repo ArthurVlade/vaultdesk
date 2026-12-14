@@ -266,6 +266,24 @@ export function matchQuickReplies(query: string, replies: QuickReply[]): QuickRe
     { regex: /\b(ban\s*report|got\s*banned|banned.*report)\b/i, scenarioKeyword: 'ban report' },
     { regex: /\b(batch\s*1|security\s*screenshots|winver.*firewall)\b/i, scenarioKeyword: 'batch 1' },
     { regex: /\b(batch\s*2|core\s*isolation.*msinfo|appwiz)\b/i, scenarioKeyword: 'batch 2' },
+    { regex: /\b(frost.*25h2|25h2.*frost)\b/i, scenarioKeyword: 'frost 25h2' },
+    { regex: /\b(0x1412)\b/i, scenarioKeyword: '0x1412' },
+    { regex: /\b(spectrum.*fixer|spectrum.*error)\b/i, scenarioKeyword: 'spectrum error fixer' },
+    { regex: /\b(how\s*to\s*run\s*spectrum|spectrum.*setup|spectrum.*menu)\b/i, scenarioKeyword: 'how to run spectrum' },
+    { regex: /\b(crimson.*menu|crimson.*not\s*showing)\b/i, scenarioKeyword: 'crimson menu' },
+    { regex: /\b(required\s*resource\s*not\s*found)\b/i, scenarioKeyword: 'required resource not found' },
+    { regex: /\b(dpc\s*watchdog|watchdog\s*violation)\b/i, scenarioKeyword: 'dpc watchdog' },
+    { regex: /\b(spoofer\s*cache|reported.*cache|cache\s*error)\b/i, scenarioKeyword: 'spoofer cache' },
+    { regex: /\b(val.*hvci|valorant.*hvci|hvci.*conflict|vanguard.*hvci)\b/i, scenarioKeyword: 'hvci flag' },
+    { regex: /\b(hvix64|hvax64)\b/i, scenarioKeyword: 'hvax64' },
+    { regex: /\b(osmount|osfmount|virtual\s*usb)\b/i, scenarioKeyword: 'osmount' },
+    { regex: /\b(failed\s*to\s*map\s*memory|autoruns)\b/i, scenarioKeyword: 'failed to map memory' },
+    { regex: /\b(rainbowsix\.exe|r6\s*file|upload.*r6)\b/i, scenarioKeyword: 'rainbowsix.exe' },
+    { regex: /\b(paypal)\b/i, scenarioKeyword: 'paypal' },
+    { regex: /\b(loader\s*ban|banned\s*in.*loader|blacklist)\b/i, scenarioKeyword: 'loader ban' },
+    { regex: /\b(c\+\+|vc\s*redist|redistributable)\b/i, scenarioKeyword: 'visual c++' },
+    { regex: /\b(dg\s*readiness|dgreadiness)\b/i, scenarioKeyword: 'dg readiness' },
+    { regex: /\b(basic\s*pc\s*prep|pc\s*preparation\s*video|first\s*time.*prep)\b/i, scenarioKeyword: 'basic pc preparation' },
   ];
 
   const scored = replies
@@ -294,6 +312,92 @@ export function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
+}
+
+/**
+ * Parses JSON exported by the VaultDesk Chrome Extension (from the support panel's thunder-icon Quick Replies)
+ * into clean, deduplicated QuickReply entries ready to save into VaultDesk.
+ */
+export function parsePanelQuickRepliesImport(rawJson: string): {
+  ok: boolean;
+  replies: { scenario: string; subtitle: string; reply: string; category: QuickReply['category'] }[];
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    const list: unknown[] = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { replies?: unknown[] }).replies)
+        ? (parsed as { replies: unknown[] }).replies
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { data?: unknown[] }).data)
+          ? (parsed as { data: unknown[] }).data
+          : [];
+
+    if (list.length === 0) {
+      return { ok: false, replies: [], error: 'No quick replies array found in this JSON file.' };
+    }
+
+    const cleanHtml = (val: string) =>
+      val
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&gt;/gi, '>')
+        .replace(/&lt;/gi, '<')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+    const seen = new Set<string>();
+    const results: { scenario: string; subtitle: string; reply: string; category: QuickReply['category'] }[] = [];
+
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const rawTitle = String(obj.scenario ?? obj.title ?? obj.name ?? obj.shortcut ?? '').trim();
+      const rawBody = String(obj.reply ?? obj.content ?? obj.body ?? obj.message ?? obj.text ?? '').trim();
+      const cleanedTitle = cleanHtml(rawTitle).slice(0, 120);
+      const cleanedBody = cleanHtml(rawBody).slice(0, 1500);
+      if (cleanedTitle.length < 2 || cleanedBody.length < 4) continue;
+
+      const dedupKey = `${cleanedTitle.toLowerCase()}::${cleanedBody.slice(0, 80).toLowerCase()}`;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+
+      const lower = `${cleanedTitle} ${cleanedBody}`.toLowerCase();
+      let category: QuickReply['category'] = 'Custom Team Macro';
+      if (/\b(close|closing|loop back|trustpilot|anything else)\b/.test(lower)) {
+        category = 'Follow-ups & Ticket Closures';
+      } else if (/\b(refund|swap|payment|invoice|crypto|code 59|reseller|discount)\b/.test(lower)) {
+        category = 'Billing, Payments & Reseller Inquiries';
+      } else if (/\b(escalat|admin|dev|update|testing|ban form|ban report)\b/.test(lower)) {
+        category = 'Escalations & Software Updates';
+      } else if (/\b(loader|spoofer|menu|error|0x|dcontrol|sordum|anydesk|rustdesk|vbs|fix|download|pc)\b/.test(lower)) {
+        category = 'Troubleshooting & Intake';
+      }
+
+      results.push({
+        scenario: cleanedTitle,
+        subtitle: typeof obj.subtitle === 'string' && obj.subtitle.trim()
+          ? obj.subtitle.trim().slice(0, 120)
+          : 'Imported from Support Panel (⚡ Quick Replies)',
+        reply: cleanedBody,
+        category,
+      });
+    }
+
+    if (results.length === 0) {
+      return { ok: false, replies: [], error: 'No valid quick reply entries (title + message) found.' };
+    }
+
+    return { ok: true, replies: results.slice(0, 120) };
+  } catch {
+    return { ok: false, replies: [], error: 'Invalid JSON file. Export replies using the VaultDesk Chrome Extension first.' };
+  }
 }
 
 /**
@@ -427,6 +531,8 @@ export function buildHelpdeskSystemInstruction(params: {
     '- CHAT-FIRST TONE: Keep suggestedChatReply clear, friendly, jargon-free, and direct—NO robotic filler or "we apologize for the inconvenience" clichés (EXCEPT when reproducing a verbatim approved Quick Reply that already contains it).',
     '- CONCISE LENGTH: Keep suggestedChatReply under 80 words unless step-by-step instructions are strictly required.',
     '- ASK ONE QUESTION AT A TIME: When drafting troubleshooting replies for customers, limit each suggestedChatReply to 1–2 simple actions so the customer is not overwhelmed in live chat.',
+    '- FIRST-TIME BUYER SORDUM / DCONTROL CHECK: Most first-time buyers skip Defender Control (dControl). Whenever a customer has a setup issue, loader not opening, missing/deleted file, crash, or failed injection—and has NOT already confirmed dControl is RED in the chat—ALWAYS ask or verify whether they disabled Windows Defender using dControl (ZIP password: "sordum") and confirmed the button turned RED ("Defender is turned off").',
+    '- TICKET CLOSURE CHECK (CORE TEAM KPI): Closing tickets promptly is ideal for our support team. On EVERY response, populate `closureCheck`: set `canAskToClose = true` whenever the customer\'s question is answered, the issue appears fixed, a clear policy/status settles the ticket (e.g., product in Testing/Updating, no refund/swap, general pre-sale question), or the customer said thanks/went inactive; provide an approved closure Quick Reply in `suggestedClosureReply` (such as "If you have no further questions, may I close your ticket?" or the Trustpilot closure reply when resolved). When `canAskToClose = false`, explain briefly what single confirmation is needed before asking to close, and still provide the ready-to-use closure Quick Reply.',
     '- INTERNAL CONFIDENTIALITY: Section 5 (Internal Vendor & Product Escalation Directory, p. 7) is INTERNAL ONLY. NEVER expose vendor Discord/Telegram channels, staff names (e.g., Patryk), or developer notes ("Short-tempered dev") inside suggestedChatReply — put escalation context strictly in internalContext!',
     '- SAFETY WARNINGS: (a) If Method B Step 3 (deleting hvix64.exe / hvax64.exe) is discussed, ALWAYS include the backup / System Restore Point warning from p. 6 and NEVER recommend it for Hyper-V-required products (Aventus, Lucent, Rob Run Private External). (b) For Sky Temp RAID/AHCI failures, NEVER advise flipping BIOS SATA from RAID to AHCI without warning it breaks Windows boot unless Windows is reinstalled. (c) Always warn customers to restart their PC before switching between two different cheats.',
     '- CITE EVERY SOURCE: Every item in internalContext must specify its exact source (e.g., "Live Note: TitanX / Windows Edition (2026-12-10)", "Internal Support Guide, Section 4.4, p. 5", "Shift Playbook (295-Ticket Corpus)", "Quick Replies, p. 2", or "guide.cheatvault.net/apex-legends/astralis-external").',

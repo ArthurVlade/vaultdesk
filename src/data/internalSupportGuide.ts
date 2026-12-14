@@ -6,6 +6,7 @@ import type {
   TroubleshootingProcedure,
   VendorEscalation,
 } from '../types/helpdesk';
+import { PANEL_CANNED_QUICK_REPLIES } from './panelQuickReplies';
 
 export const INTERNAL_GUIDE_FILENAME = 'Support_Operations_Guide_b16c596d.pdf';
 export const INTERNAL_GUIDE_PDF_URL = '/assets/aistudio/Support_Operations_Guide_b16c596d.pdf';
@@ -294,6 +295,7 @@ export const BUILT_IN_QUICK_REPLIES: QuickReply[] = [
     source: 'Shift Playbook (295-Ticket Corpus)',
     isBuiltIn: true,
   },
+  ...PANEL_CANNED_QUICK_REPLIES,
 ];
 
 /**
@@ -349,9 +351,10 @@ export const SUPPORT_TOOLS: SupportToolLink[] = [
  */
 export const INITIAL_TRIAGE_QUESTIONS: string[] = [
   'Have you followed all steps in the setup guide included with the software?',
-  'Can you confirm your exact Windows version and edition?',
-  'Are you currently using a spoofer?',
-  'Do you have any conflicting anti-cheat software installed?',
+  'Did you disable Windows Defender using Defender Control (dControl, ZIP password: "sordum") and confirm the button turned RED ("Defender is turned off")?',
+  'Can you confirm your exact Windows version and edition (winver)?',
+  'Are you currently using a spoofer (and did you load the cheat first, spoofer second)?',
+  'Do you have any conflicting anti-cheat or third-party antivirus software installed?',
   'Have you verified your game files?',
 ];
 

@@ -1,0 +1,510 @@
+{
+  "exportedAt": "2026-12-14T08:26:01.598Z",
+  "count": 63,
+  "replies": [
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-1",
+      "reply": "Since the product was working at the time of purchase, we can’t issue a refund. If an update interrupts your access, we’ll credit you for the time you lost. Sorry for the frustration.",
+      "scenario": "refund",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-2",
+      "reply": "The weekend and timezones may affect dev response times. Please allow them a moment to check into your ticket. I request for your patience until then",
+      "scenario": "Generic dev response",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-3",
+      "reply": "download this tool > run it as admin > restart PC > reinject the cheat\n\nhttps://mega.nz/file/slEHESCT#CI1f6TSAakXe-nRJJeCioIoDextpW9OUbDq9tcU2QUw",
+      "scenario": "FROST 25H2 issue fix BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-4",
+      "reply": "please use this tool to disable VBS/HCI\n\nonce done, restart PC and when asked, press F3 to apply\n\nhttps://cheatvault.net/safe-redirect?url=https%3A%2F%2Floader.monster%2Fdisable-vbs.zip",
+      "scenario": "VBS disabler",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-5",
+      "reply": "Disconnect from the internet by turning off Wi-Fi or unplugging your ethernet cable. This is critical so Windows does not try to verify a license online immediately.\n\nOpen the Start menu and go to Settings > System > Activation.Click Change product key and select Change.\n\nEnter the generic Windows 11 Pro setup key: VK7JG-NPHTM-C97JM-9MPGT-3V66TClick Next and confirm the upgrade. Your PC will restart and process the feature update to Windows 11 Pro.",
+      "scenario": "Windows 11 home to pro",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-6",
+      "reply": "Due to not receiving a response/solution from the developers for a long time and to avoid making you wait any longer, I have issued your refund.",
+      "scenario": "not receiving a response devs/ refund",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-7",
+      "reply": "Delete the cheat file\n\nDownload ccleaner\nLink : https://www.ccleaner.com/ccleaner/download\n\nInstall it, run it, click on custom clean > browser, untick all options > registry, select all > clean and fix\n\nEmpty recycle bin > restart pc > redownload cheat > make new folder on desktop and put the cheat there\n\nDownload medal.tv, make an account, and enable medal overlay\n\nOpen the task manager > startup and disable all apps status\n\nDisable NVIDIA app overlay, disable SteelSeries GG overlay\n\nType uac in the Windows search bar, click the first result, and make sure yours looks like this (photo)\n\nClick okey\n\nset\n1. Windows res to 1920 x 1080, windows scale 100%\n2. In game res to 1920 x 1080, do not use fullscreen\n3. Unplug your second monitor HDMI cable if you have (use 1 only)\n\nRestart pc > run Medal as admin > run the cheat as usual.\n\nPress insert in the main menu and wait a couple of minutes till the menu opens",
+      "scenario": "Complete clean for generic issues",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-8",
+      "reply": "If you don’t have any other questions or concerns, would you mind closing the ticket from your side?",
+      "scenario": "Close Your Ticket",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-9",
+      "reply": "1. Run as Administrator\nThe spoofer must have deep system privileges to wipe hidden tracking keys, game logs, and local registries.\n- Close the spoofer completely via Task Manager.\n- Right-click the spoofer application .exe file and select \"Run as Administrator.\"\n\n2. Close All Game Clients and Anti-Cheats First\nIf a game client (like Steam, Epic Games, Riot, Battle.net) or an anti-cheat (Vanguard, Easy Anti-Cheat, Ricochet) is open or running in the background, it will lock the cache files.\n- Check your system tray (bottom-right corner of Windows) and force-close any game-related programs.\n- Better yet, restart your PC in Safe Mode and then run the spoofer's clean/wipe function.\n\n3. Temporarily Disable Real-Time Antivirus Protection\nWindows Defender or third-party antivirus software often prevents unauthorized third-party spoofers from modifying system paths and deleting system cache directories.\n- Turn off Real-time protection in your Windows Security settings before running the tool.\n\n4. Manually Wipe the Cache\nIf the spoofer's automated cleaner keeps failing, you can clear the common tracker and cache directories yourself:\n- Press Windows Key + R to open the Run dialog box.\n- Type %localappdata% and press Enter. Locate and delete the cache/log folders for the specific game or launcher you are spoofing.\n- Open Run again, type %temp% and delete all temporary files inside that directory.",
+      "scenario": "Reported Spoofer Cache error",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-10",
+      "reply": "Updates may take a few hours, or a few days depending on the complexity of the game update. Sadly in this case, we cant provide any ETAs as the developers will take however much required to make sure the quality and undetected status of their cheat is up to date.",
+      "scenario": "Update ETA",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-11",
+      "reply": "If you have no further questions, may I close your ticket ?",
+      "scenario": "Pre close question",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-12",
+      "reply": "Disconnect external devices: Unplug all non-essential USB drives, printers, and accessories to rule out a bad peripheral. \n\nRun system scans: Open Command Prompt as an administrator and run sfc /scannow to repair corrupted files, followed by chkdsk C: /f /r to fix storage errors\n\nDisable Fast Startup: Go to Control Panel > Power Options > \"Choose what the power buttons do,\" uncheck Turn on fast startup, and save changes",
+      "scenario": "DPC WatchDog Violation",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-13",
+      "reply": "Thank you for choosing CheatVault. Please leave us a review on Trustpilot. \n\nhttps://www.trustpilot.com/review/cheatvault.net\n\nHave a nice day",
+      "scenario": "Ticket Close Arthur",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-14",
+      "reply": "may i connect with rustdesk? it's a remote PC tool\n\ndownload this:\nhttps://github.com/rustdesk/rustdesk/releases/download/1.5.3/rustdesk-1.5.3-x86_64.exe\n\nand then, restart PC and send the Rustdesk ID\n\nonce requested, accept the connection, and click ELEVATE on the rustdesk panel",
+      "scenario": "Rustdesk Connect Permission by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-15",
+      "reply": "How to use the PC Checker\n1- Download the PC Checker using the link below:https://loader.monster/checker/CV-PC-CheckerV1.1.exe\n2- Run CV-PC-Checker.exe and wait a few seconds for it to finish loading.Once it has loaded, click the ⧉ COPY button in the top-right corner.|\n3- Paste the copied screenshot directly into your reply to this ticket.",
+      "scenario": "Cv pc checker how to use",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-16",
+      "reply": "alrighty, please enjoy and have a good one! cheers",
+      "scenario": "Ticket Closing by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-17",
+      "reply": "hello there, please follow this instruction:1) download this:https://go.microsoft.com/fwlink/?linkid=23358692) During installation, make sure your selected path matches the configuration shown in the screenshot.3) Install Proceed through the installer by clicking:Next → Next → Next -> Accept4) Finishing. After the installation finishes successfully, proceed to the next step of the guide.",
+      "scenario": "(CRIMSON) menu not showing by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-18",
+      "reply": "https://cheatvault.net/dashboard/invoicesopen the link > click on check button at your invoices if it's still says pending, then you need to wait again until it completed",
+      "scenario": "invoices",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-19",
+      "reply": "https://www.techpowerup.com/download/visual-c-redistributable-runtime-package-all-in-one/go to that link > download it > extract it > run \"install_all\" as admin > let it finished > when you done send me that screenshot above again",
+      "scenario": "C++redist check",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-20",
+      "reply": "Hi, could you please contact your bank regarding this issue? We have not received the payment on our end, so it should have been refunded to you. Most likely, the funds are currently held between the payment processor and your bank.",
+      "scenario": "contact your bank (Over 2weeks past due)",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-21",
+      "reply": "https://remontka.pro/upgrade-windows-11-home-to-pro/",
+      "scenario": "Upgrade windows HOME to PRO for hyper-v issue for free DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-22",
+      "reply": "1. Start Rainbow\n\n2. Open task manager\n\n3. Go to details\n\n4. Search for RainbowSix.exe\n\n5. Right click and click on \"open file location\" and a folder will open\n\n6. In this folder is a RainbowSix.exe file, upload it to https://gofile.io/ or https://mega.io/ and send the link",
+      "scenario": "asking r6 file for r6 product that menu won't show or features not working DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-23",
+      "reply": "1) Download medal.tv, make an account, and enable medal overlay2) Open the task manager > startup and disable all apps status3) Disable NVIDIA app overlay, disable SteelSeries GG overlay4) Type uac in the Windows search bar, click the first result, and make sure you put it on number 2 from the top5) set:1. Windows res to 1920 x 1080, windows scale 100%2. In game res to 1920 x 1080, do not use fullscreen3. Unplug your second monitor HDMI cable if you have (use 1 only)6) Restart pc > run Medal as admin > run the cheat as usual. Press insert in the main menu and wait a couple of minutes till the menu opens",
+      "scenario": "Rust, apex, delta and arc serenity fix for no menu (works for some user) DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-24",
+      "reply": "PLEASE DISABLE YOU PIN & HYPER-V WITH THE DGREADINESS TOOL\n1. Downloaded and extract the ZIP file from the link below. \nhttps://www.microsoft.com/en-us/download/details.aspx?id=53337\n2. Open PowerShell window as an administrator.\n3. First run this command: Set-ExecutionPolicy Unrestricted -Scope Process\n4. After using first PowerShell command, use the same PowerShell window to disable Device Guard and Credential Guard: Navigate to the folder where you extracted the tool by using this PowerShell command:\ncd PUT YOUR FOLDER PATH HERE\n5. Now run the script with the -disable parameter to disable Device and Credential Guard by using command below:\n.\\DG_Readiness_Tool_v3.6.ps1 -Disable\n6. Restart your PC and press F3 if you will see a screen asking to confirm that you want to disable Device and Credential.",
+      "scenario": "DGreadiness Tool Instructions",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-25",
+      "reply": "Open task manager > startup and disable all apps status\n\nThen download this app called \"autoruns\" link below\n\nhttps://learn.microsoft.com/en-us/sysinternals/downloads/autoruns\n\nRun it, click everything tab and untick every apps that doesn't relate to system.\n\nAfter that restart pc and try rhe cheat again. If still getting the same error, check autoruns apps again, you must be skipping an app that need to be unticked",
+      "scenario": "Failed to map memory DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-26",
+      "reply": "Unfortunately, bans are permanent, there’s nothing that can be done about it. You may have previously engaged in activities such as scamming, cracking, or similar elsewhere or under another account. Developers also share blacklists among themselves.",
+      "scenario": "loader ban 2",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-27",
+      "reply": "Unfortunately, we cannot issue a refund on this situation.\n\n​Each of our products is sold separately and tested to work as a standalone item. Because every product has its own specific requirements, we do not guarantee compatibility if 2 product are used together.\n\n​Thank you for understanding",
+      "scenario": "If customer asking for refund due to 2 product being used together and turn out doesn't work DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-28",
+      "reply": "press windows + R > type msinfo32 > send screenshot of ittask manager > performance > CPU > send screenshot of it",
+      "scenario": "msinfo",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-29",
+      "reply": "Very sorry about what happened to you being banned in the loader.\n\nWe can't do anything about this. There are many factors of the ban, such as you've been stealing a media key, or have a tool that might crack the loader.\n\nDev team bans are never false, and they have their own reason for doing this. This isn't on our end who to ban.\n\nOnce again, there's nothing we can do about this",
+      "scenario": "serenity loader ban",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-30",
+      "reply": "This issue is not on our end, there is nothing we can do about it. There is an issue between your bank and the payment provider. If the payment does not reach us, it will be automatically refunded to you within 7 to 14 business days (this may vary depending on your bank).",
+      "scenario": "Payments issue",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-31",
+      "reply": "we're very sorry to hear about your banned, please fill out our ban form :\n\n Product: \n Winver: \n Features: \n Used spoofer: \n TPM status: \n Playtime: \n Features used: \n aimbot smoothing:",
+      "scenario": "ban form",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-32",
+      "reply": "I will close the ticket due to inactivity. please make another support ticket if you are having issues in the future. have a good day sir.",
+      "scenario": "close ticket due to inactivity DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-33",
+      "reply": "do you mind if i check your PC personally by using anydesk ?",
+      "scenario": "anydesk",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-34",
+      "reply": "i will close this ticket for now, feel free to make another one if you still have questions for us. have a good day/evening!",
+      "scenario": "close ticket",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-35",
+      "reply": "Disable PIN/Password in Windows \n go to the Windows Safe by hold down the Shift key while selecting Restart from the Power menu. After the PC restarts to the \"Choose an option\" screen, navigate to Troubleshoot > Advanced Options > Startup Settings > Restart, then press 4 or F4 for Safe Mode. \n Run PowerShell as admin: \n\n takeown /F \"C:\\Windows\\System32\\hvix64.exe\" \n\n icacls \"C:\\Windows\\System32\\hvix64.exe\" /grant *$(([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value):F \n\n takeown /F \"C:\\Windows\\System32\\hvax64.exe\" \n\n icacls \"C:\\Windows\\System32\\hvax64.exe\" /grant *$(([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value):F \n\n del \"C:\\Windows\\System32\\hvix64.exe\" \n\n del \"C:\\Windows\\System32\\hvax64.exe\" \n\n If \"Access denied\": \n\n Rename-Item \"C:\\Windows\\System32\\hvix64.exe\" \"C:\\Windows\\System32\\hvix641.exe\" \n\n Rename-Item \"C:\\Windows\\System32\\hvax64.exe\" \"C:\\Windows\\System32\\hvax641.exe\"",
+      "scenario": "Disabling PIN/Password by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-36",
+      "reply": "Unfortunately, we cannot accept refunds or exchanges for delivered products.",
+      "scenario": "no refunds",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-37",
+      "reply": "could you please do this:\n\nopen task manager - startup apps - disable all in there\n\ndelete all of the loaders that you've downloaded - empty the recycle bin - restart PC\n\nand then redownload the loader - put the loader in a folder - move the folder to Local disk C: or System C: or Windows C: - try to run everything again as administrator",
+      "scenario": "Putting the loader in a correct way by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-38",
+      "reply": "1. Log in to the loader first\n2. Run spoofer\n3. Press Load on the loader",
+      "scenario": "\"Required resource not found\" - Rust Serenity by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-39",
+      "reply": "Very sorry about what happend to you being banned in the loader. \n\nWe can't do anything about this. There are many factors of the ban, which is you've been doing, stole a media key or having a tool that might crack the loader.\n\nDev team ban are never be false and they have their own reason of doing this. This isn't on our end who to ban.\n\nOnce again there's nothing we can do about this",
+      "scenario": "Send this for user who got ban in loader DGN & ASANI",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-40",
+      "reply": "could you please download this tool > extract it to a folder > run the tool as administrator > choose option 4 > repeat type Y until it says finished > restart PC > and try to run the loader again as administrator\n\n https://mega.nz/file/gwchALBY#6kDBDaP3g583l8oFtBhz-VttlQ9FHYjs0B594wUt0bk",
+      "scenario": "Spectrum Error Fixer 1.2",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-41",
+      "reply": "as per our policy, we don't refunds or swaps for any purchased product sir\n\nhttps://cheatvault.net/terms-of-service\nhttps://cheatvault.net/privacy-policy",
+      "scenario": "Refunds policy by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-42",
+      "reply": "run CMD as admin then type these command one by one. press enter each command\n\ntakeown /F \"C:\\Windows\\System32\\hvix64.exe\"\n\nicacls \"C:\\Windows\\System32\\hvix64.exe\" /grant $(([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value):F\n\ntakeown /F \"C:\\Windows\\System32\\hvax64.exe\"\n\nicacls \"C:\\Windows\\System32\\hvax64.exe\" /grant$(([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value):F\n\ndel \"C:\\Windows\\System32\\hvix64.exe\"\n\ndel \"C:\\Windows\\System32\\hvax64.exe\"",
+      "scenario": "how to manually delete hvax64 & hvix64 using command (usually serenity product) DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-43",
+      "reply": "https://mega.nz/file/7MdGABbb#eC8cnaymaltqhM6Hwbg7GkmVNBW51XRmqh9wjxQHdcI",
+      "scenario": "How to use OsMount to create virtual USB DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-44",
+      "reply": "(it's look confusing but it actually easy, you just need to run PowerShell as admin and paste those commands one by one)\n\nStep 1. Disable components via DISM (in PowerShell from the administrator)\n\ndism.exe /Online /Disable-Feature:Microsoft-Hyper-V-All /NoRestart\ndism.exe /Online /Disable-Feature:VirtualMachinePlatform /NoRestart\ndism.exe /Online /Disable-Feature:HypervisorPlatform /NoRestart\n\nStep 2. Disable hypervisor launch via BCDEDIT\n\nIn PowerShell from the administrator, run:\nbcdedit /set hypervisorlaunchtype off\n\nStep 3. Change registry settings (in PowerShell from the administrator)\n\nreg add “HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard” /v EnableVirtualizationBasedSecurity /t REG_DWORD /d 0 /f\nreg add “HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard” /v RequirePlatformSecurityFeatures /t REG_DWORD /d 0 /f\nreg add “HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity” /v Enabled /t REG_DWORD /d 0 /f\nreg add “HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa” /v LsaCfgFlags /t REG_DWORD /d 0 /f\nreg add “HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard” /v EnableVirtualizationBasedSecurity /t REG_DWORD /d 0 /f\nreg add “HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard” /v RequirePlatformSecurityFeatures /t REG_DWORD /d 0 /f\nreg add “HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System” /v EnableHVCI /t REG_DWORD /d 0 /f\n\nStep 4. Delete hypervisor files (PowerShell as administrator)\n\ntakeown /F “C:\\Windows\\System32\\hvix64.exe”\nica",
+      "scenario": "Error about pin on serenity (make sure hyper V is disabled already in windows features) DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-45",
+      "reply": "Alright, as a one-time exception, I will go against store policy and issue a refund for one of your products. This will only be done once.",
+      "scenario": "one-time exception PYT",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-46",
+      "reply": "Run CMD as admin and type these commands one by one\n\n bcdedit /set {current} hypervisorlaunchtype auto \n bcdedit /set {default} hypervisorlaunchtype auto \n sfc /scannow \n\n Restart PC and try the cheat again\n\nIf still getting the same error, run CMD as admin again, and type these commands\n\n DISM /Online /Cleanup-Image /CheckHealth \n DISM/Online /Cleanup-Image /ScanHealth \n DISM /Online /Cleanup-Image /RestoreHealth \n\nOnce you're done, restart the PC and try the cheat again. Again, if you are still getting the same error, Open BIOS mode > disable virtualization > save and exit BIOS.\n\nrestart PC and go to BIOS mode > enable virtualization > save and exit bios > try the cheat again",
+      "scenario": "Hyper V is not running (serenity) DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-47",
+      "reply": "hello there, thank you for reaching us! that's very unlikely to happen, but it's possible. as per our NFA Policy, we can't do anything about it, and you might need to buy a new account sir",
+      "scenario": "NFA policy (BF6) by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-48",
+      "reply": "alrighty sir, please enjoy and have a good one! cheers",
+      "scenario": "close ticket by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-49",
+      "reply": "for your information in case you don't know it yet. after player got their first HWID ban on val, val will flag the pc by making the pc can only run val with HVCI enabled. \n\nmeaning, you can't run a cheat for val because often val cheat required HVCI to be disabled. this way, val dev making user that has been banned can't use a cheat again.\n\nin your case, there's nothing we can do about it sir. your pc has been flagged by them and the only way you can use cheat for val again is use a cheat that support HVCI enabled/disabled. currently, our val product required HVCI to be disabled",
+      "scenario": "val HVCI conflict explanation DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-50",
+      "reply": "delete all cheat files > empy recycle bin > restart pc\n\nredownload loader > extract all files and put all files in 1 folder (no other files allowed in this folder except the cheat files)\n\ndownload (https://one.one.one.one/) > install > enabled > run the cheat as admin > run new loader as admin",
+      "scenario": "this app can't run on your pc error spectrum DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-51",
+      "reply": "How to run spectrum :\n\n1. Set windows res to 1920 x 1080 and windows scale to 100%\n2. Unplug your second monitor if u have\n3. Disable discord overlay and the game overlay in registered games inside discord setting\n4. Download the cheet as zip, then extract all files inside .zip (use winrar) and put it inside 1 folder on desktop\n5. run the .exe as admin (if this your first try, new loader with random name will appears, run that new loader as admin)\n6. paste your key\n7. click Login\n8. click start\n9. when loader says “waiting for game” \n10. open game and set game display mode to windowed with 1920 x 1080 res\n11. Back to game main menu press f9 \n12. press Home key to show/hide menu > use Arrow keys to navigate through the cheet",
+      "scenario": "how to run spectrum DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Escalations & Software Updates",
+      "id": "panel-52",
+      "reply": "download this fixer\nlink : https://mega.nz/file/LRlAQLqQ#NZ7FZuqamvP8HIBGqTYsDomYi6HD_AaCbkuqC9-irFc\n\nrun it as admin > type 1 > hit enter and send me screenshot of the result",
+      "scenario": "0x1412 spectrum error DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Billing, Payments & Reseller Inquiries",
+      "id": "panel-53",
+      "reply": "Hello there, thank you for reaching us! Unfortunately, for now, we are not accepting payment using PayPal, only cards and crypto sir",
+      "scenario": "PayPal payment by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-54",
+      "reply": "hello there, thank you for reaching us! that's very unlikely to happen, but it's possible. as per our NFA Policy, we can't do anything about it, and you might need to buy a new account sir",
+      "scenario": "NFA policy (CS2) by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-55",
+      "reply": "hello there, thank you for reaching us! that's very unlikely to happen, but it's possible. as per our NFA Policy, we can't do anything about it, and you might need to buy a new account sir",
+      "scenario": "NFA policy (Arc) by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-56",
+      "reply": "hello there, thank you for reaching us! that's very unlikely to happen, but it's possible. as per our NFA Policy, we can't do anything about it, and you might need to buy a new account sir",
+      "scenario": "NFA policy (Rust) by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-57",
+      "reply": "if you don't have any other questions, i will close the ticket now sir. feel free to make a new one if you have any issues with our products, cheers!",
+      "scenario": "Inactive Ticket by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-58",
+      "reply": "and then please send us another screenshot of these:1. task manager > startup2. all overlays (discord, steam, nvidia app, etc.)3. right click on desktop > display settings4. game display settings (without cheat running)",
+      "scenario": "PC prep pt.2 by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Troubleshooting & Intake",
+      "id": "panel-59",
+      "reply": "hello there, could you please send us a screenshot of these :\n\n1. winver (type winver in windows search bar > open it)\n2. virus&threat protection > virus&threat protection settings > manage settings\n3. firewalls protection\n4. reputation base protection\n5. exploit protection\n6. all apps, through control panel > programs > programs and features > uninstall a program\n7. task manager > startup apps",
+      "scenario": "PC prep pt.1 by BJX",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-60",
+      "reply": "(Skip any part that you think you've done it. Also double check your pc settings by watching the video)\n\nPlease watch and follow this video as a guide to set up your pc before cheating\nLink : https://mega.nz/file/WckghI7a#NyjC7PZfYJvC35Z9rRl13CtAsp71NnLtihK1e8wjXKA\n\n(Skip this if you already ran Dcontrol) Once done with the video, please download dcontrol\nLink : https://www.sordum.org/downloads/?st-defender-control\n\nDownload > extract using winrar app (link : https://www.win-rar.com/start.html?&L=0) (password is sordum) > run dcontrol exe as admin and click on disable windows defender till the app turn red) > close it\n\nType control panel in windows search bar and click first result > under program, click uninstall a program. screenshot of all your installed apps from top to bottom",
+      "scenario": "Basic pc preparstion for cheating DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-61",
+      "reply": "That's very unlikely to happend but it can happend. As per our NFA Policy, we can't do anything about it and you need to buy a new account",
+      "scenario": "Rust NFA Policy DGN",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Custom Team Macro",
+      "id": "panel-62",
+      "reply": "Please read the product description carefully.",
+      "scenario": "product description",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    },
+    {
+      "category": "Follow-ups & Ticket Closures",
+      "id": "panel-63",
+      "reply": "If you have no other questions, may I close the ticket?",
+      "scenario": "closeticket pyt",
+      "source": "Support Panel Quick Replies (/api/tickets/canned)",
+      "subtitle": "Saved Support Panel Quick Reply (⚡)"
+    }
+  ]
+}

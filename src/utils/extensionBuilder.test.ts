@@ -4,6 +4,7 @@ import {
   buildZipArchive,
   generateExtensionFiles,
   normalizePanelDomain,
+  normalizePanelDomains,
   normalizeVaultDeskOrigin,
   sanitizePanelMessage,
 } from './extensionBuilder';
@@ -13,6 +14,10 @@ test('normalizePanelDomain validates and cleans hostnames strictly', () => {
     ok: true,
     domain: 'cheatvault.net',
   });
+  assert.deepEqual(normalizePanelDomain('https://skynox.pro/support'), {
+    ok: true,
+    domain: 'skynox.pro',
+  });
   assert.deepEqual(normalizePanelDomain('support.cheatvault.net'), {
     ok: true,
     domain: 'support.cheatvault.net',
@@ -20,6 +25,18 @@ test('normalizePanelDomain validates and cleans hostnames strictly', () => {
   assert.equal(normalizePanelDomain('').ok, false);
   assert.equal(normalizePanelDomain('not a domain!').ok, false);
   assert.equal(normalizePanelDomain('javascript:alert(1)').ok, false);
+});
+
+test('normalizePanelDomains parses multiple comma-separated panel domains and deduplicates', () => {
+  assert.deepEqual(
+    normalizePanelDomains('https://cheatvault.net/support, https://skynox.pro/support, cheatvault.net'),
+    {
+      ok: true,
+      domains: ['cheatvault.net', 'skynox.pro'],
+    }
+  );
+  assert.equal(normalizePanelDomains('').ok, false);
+  assert.equal(normalizePanelDomains('cheatvault.net, bad domain!').ok, false);
 });
 
 test('normalizeVaultDeskOrigin allows HTTPS and localhost HTTP, rejects unsafe protocols', () => {
@@ -36,37 +53,86 @@ test('normalizeVaultDeskOrigin allows HTTPS and localhost HTTP, rejects unsafe p
   assert.equal(normalizeVaultDeskOrigin('https://user:pass@vaultdesk.example.com').ok, false);
 });
 
-test('generateExtensionFiles produces valid MV3 manifest, zero innerHTML, and local PII redaction', () => {
+test('generateExtensionFiles produces valid MV3 v1.3.1 dual-panel manifest (cheatvault.net + skynox.pro), tab-relay fallback, bulk exporter, zero innerHTML, and local PII redaction', () => {
   const files = generateExtensionFiles({
-    panelDomain: 'cheatvault.net',
+    panelDomain: 'cheatvault.net, skynox.pro',
     vaultDeskUrl: 'https://vaultdesk.example.run.app',
   });
 
   const byPath = new Map(files.map((f) => [f.path, f.content]));
+  assert.equal(files.length, 8);
   assert.ok(byPath.has('manifest.json'));
   assert.ok(byPath.has('background.js'));
+  assert.ok(byPath.has('page-hook.js'));
   assert.ok(byPath.has('content.js'));
   assert.ok(byPath.has('sidepanel.html'));
   assert.ok(byPath.has('sidepanel.css'));
   assert.ok(byPath.has('sidepanel.js'));
+  assert.ok(byPath.has('README.txt'));
 
   const manifest = JSON.parse(byPath.get('manifest.json')!);
   assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.version, '2.0.0');
+  assert.ok(manifest.permissions.includes('tabs'));
+  assert.ok(manifest.permissions.includes('scripting'));
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.deepEqual(manifest.host_permissions, [
     'https://cheatvault.net/*',
     'https://*.cheatvault.net/*',
+    'https://skynox.pro/*',
+    'https://*.skynox.pro/*',
     'https://vaultdesk.example.run.app/*',
+    'https://*.run.app/*',
   ]);
   assert.equal(manifest.side_panel.default_path, 'sidepanel.html');
 
-  // Security check: zero innerHTML in generated scripts and hardened v1.1 redaction
-  assert.equal(manifest.version, '1.1.0');
+  // Verify both content scripts match cheatvault.net and skynox.pro
+  const mainWorldScript = manifest.content_scripts.find((cs: { world?: string }) => cs.world === 'MAIN');
+  const isolatedScript = manifest.content_scripts.find((cs: { world?: string }) => !cs.world);
+  assert.ok(mainWorldScript);
+  assert.ok(isolatedScript);
+  assert.deepEqual(mainWorldScript.js, ['page-hook.js']);
+  assert.equal(mainWorldScript.run_at, 'document_start');
+  assert.deepEqual(mainWorldScript.matches, [
+    'https://cheatvault.net/*',
+    'https://*.cheatvault.net/*',
+    'https://skynox.pro/*',
+    'https://*.skynox.pro/*',
+  ]);
+  assert.deepEqual(isolatedScript.matches, mainWorldScript.matches);
+
+  // Security check: zero innerHTML in all generated scripts + hardened local PII redaction
+  assert.equal(byPath.get('background.js')!.includes('innerHTML'), false);
+  assert.equal(byPath.get('page-hook.js')!.includes('innerHTML'), false);
   assert.equal(byPath.get('sidepanel.js')!.includes('innerHTML'), false);
   assert.equal(byPath.get('content.js')!.includes('innerHTML'), false);
+
+  // Verify v2.0 auto-updating live iframe bridge + dynamic domain registration + fallback
+  assert.ok(byPath.get('sidepanel.html')!.includes('live-panel-frame'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('VAULTDESK_EXT_BRIDGE'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('registerDynamicPanelDomain'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('event.origin !== liveTargetOrigin'));
+
+  // Verify v1.3 tab-relay fallback fixes Failed to fetch on preview URLs
+  assert.ok(byPath.get('background.js')!.includes('relayFetchThroughVaultDeskTab'));
+  assert.ok(byPath.get('background.js')!.includes('OPEN_VAULTDESK_TAB'));
+  assert.ok(byPath.get('background.js')!.includes("credentials: 'include'"));
+
+  // Verify /api/tickets/canned probe & unified bulk ticket exporter
+  assert.ok(byPath.get('page-hook.js')!.includes('QUICK_REPLIES_CAPTURED'));
+  assert.ok(byPath.get('content.js')!.includes('/api/tickets/canned'));
+  assert.ok(byPath.get('content.js')!.includes('GET_LATEST_TICKET_ID'));
+  assert.ok(byPath.get('content.js')!.includes('EXPORT_SINGLE_TICKET'));
+  assert.ok(byPath.get('content.js')!.includes('SYNC_PANEL_REPLIES'));
   assert.ok(byPath.get('content.js')!.includes('redactSensitiveText'));
   assert.ok(byPath.get('content.js')!.includes('[LICENSE_KEY]'));
   assert.ok(byPath.get('content.js')!.includes('[NFA_KEY]'));
   assert.ok(byPath.get('content.js')!.includes('isSystemNoiseMessage'));
+  assert.ok(byPath.get('sidepanel.html')!.includes('tab-export'));
+  assert.ok(byPath.get('sidepanel.html')!.includes('skynox.pro'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('runBulkTicketExport'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('closureCheck'));
+  assert.ok(byPath.get('sidepanel.js')!.includes('panelQuickReplies'));
 });
 
 test('sanitizePanelMessage strips HTML entities and scrubs NFA keys, hex keys, and bare remote IDs', () => {

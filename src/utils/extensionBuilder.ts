@@ -1,5 +1,6 @@
 export interface ExtensionConfig {
   panelDomain: string;
+  panelDomains?: string[];
   vaultDeskUrl: string;
 }
 
@@ -35,6 +36,48 @@ export function normalizePanelDomain(input: string): { ok: boolean; domain?: str
     return { ok: false, error: 'Enter a valid domain name such as cheatvault.net.' };
   }
   return { ok: true, domain: host };
+}
+
+/**
+ * Validates and normalizes one or more comma/whitespace-separated support panel domains
+ * (e.g., "cheatvault.net, skynox.pro" or "https://cheatvault.net/support, https://skynox.pro/support").
+ */
+export function normalizePanelDomains(input: string): {
+  ok: boolean;
+  domains: string[];
+  error?: string;
+} {
+  const parts = input
+    .split(/[\s,;]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return {
+      ok: false,
+      domains: [],
+      error: 'At least one support panel domain is required (e.g. cheatvault.net, skynox.pro).',
+    };
+  }
+
+  const domains: string[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const res = normalizePanelDomain(part);
+    if (!res.ok || !res.domain) {
+      return {
+        ok: false,
+        domains: [],
+        error: `Invalid domain "${part}" — enter valid domains like cheatvault.net, skynox.pro.`,
+      };
+    }
+    if (!seen.has(res.domain)) {
+      seen.add(res.domain);
+      domains.push(res.domain);
+    }
+  }
+
+  return { ok: true, domains };
 }
 
 /**
@@ -102,25 +145,38 @@ export function sanitizePanelMessage(text: string): string {
  * All sensitive customer fields are redacted locally inside content.js before leaving the browser.
  */
 export function generateExtensionFiles(config: ExtensionConfig): GeneratedExtensionFile[] {
-  const domainCheck = normalizePanelDomain(config.panelDomain);
+  const rawDomainList =
+    Array.isArray(config.panelDomains) && config.panelDomains.length > 0
+      ? config.panelDomains.join(', ')
+      : config.panelDomain;
+  const domainsCheck = normalizePanelDomains(rawDomainList);
   const originCheck = normalizeVaultDeskOrigin(config.vaultDeskUrl);
-  const panelDomain = domainCheck.ok && domainCheck.domain ? domainCheck.domain : 'cheatvault.net';
+  const panelDomains =
+    domainsCheck.ok && domainsCheck.domains.length > 0
+      ? domainsCheck.domains
+      : ['cheatvault.net', 'skynox.pro'];
+  const panelDomainsLabel = panelDomains.join(' / ');
   const vaultDeskOrigin =
     originCheck.ok && originCheck.origin ? originCheck.origin : 'https://localhost:3000';
+
+  const panelMatches = Array.from(
+    new Set(panelDomains.flatMap((d) => [`https://${d}/*`, `https://*.${d}/*`]))
+  );
+
+  const hostPermissions = Array.from(
+    new Set([...panelMatches, `${vaultDeskOrigin}/*`, 'https://*.run.app/*'])
+  );
 
   const manifestJson = JSON.stringify(
     {
       manifest_version: 3,
       name: 'VaultDesk Agent Copilot',
-      version: '1.1.0',
+      version: '2.0.0',
       description:
-        'Reads the active support ticket in your helpdesk panel, redacts private fields locally, and advises the exact next reply and internal steps.',
-      permissions: ['sidePanel', 'activeTab', 'storage', 'scripting'],
-      host_permissions: [
-        `https://${panelDomain}/*`,
-        `https://*.${panelDomain}/*`,
-        `${vaultDeskOrigin}/*`,
-      ],
+        'Auto-updating VaultDesk Copilot for CheatVault & Skynox support panels: loads live UI directly from VaultDesk (zero manual UI updates), supports adding new domains in-panel, captures thunder-icon quick replies, and bulk-exports redacted tickets.',
+      permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'tabs'],
+      host_permissions: hostPermissions,
+      optional_host_permissions: ['https://*/*'],
       action: {
         default_title: 'Open VaultDesk Copilot',
       },
@@ -132,7 +188,13 @@ export function generateExtensionFiles(config: ExtensionConfig): GeneratedExtens
       },
       content_scripts: [
         {
-          matches: [`https://${panelDomain}/*`, `https://*.${panelDomain}/*`],
+          matches: panelMatches,
+          js: ['page-hook.js'],
+          run_at: 'document_start',
+          world: 'MAIN',
+        },
+        {
+          matches: panelMatches,
           js: ['content.js'],
           run_at: 'document_idle',
         },
@@ -156,47 +218,128 @@ async function getServerUrl() {
   return (raw || DEFAULT_SERVER_URL).replace(/\\/+$/, '');
 }
 
+async function relayFetchThroughVaultDeskTab(base, apiPath, method, bodyText) {
+  const tabs = await chrome.tabs.query({ url: base + '/*' });
+  const targetTab = tabs && tabs.find((t) => t && t.id != null);
+  if (!targetTab || targetTab.id == null) {
+    return null;
+  }
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: targetTab.id },
+    func: async (path, reqMethod, serializedBody) => {
+      try {
+        const init = {
+          method: reqMethod,
+          credentials: 'same-origin',
+          headers: reqMethod === 'POST' ? { 'Content-Type': 'application/json' } : {},
+        };
+        if (reqMethod === 'POST' && serializedBody) {
+          init.body = serializedBody;
+        }
+        const res = await fetch(path, init);
+        const ct = res.headers.get('content-type') || '';
+        const text = await res.text();
+        if (!ct.includes('json')) {
+          return { ok: false, status: res.status, authRedirect: true };
+        }
+        const data = JSON.parse(text);
+        return { ok: res.ok, status: res.status, data };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+    args: [apiPath, method, bodyText || ''],
+  });
+  return results && results[0] ? results[0].result : null;
+}
+
+async function callVaultDeskApi(base, apiPath, method, payload) {
+  const bodyText = method === 'POST' ? JSON.stringify(payload || {}) : '';
+
+  // 1. Primary path: Direct fetch with credentials (works immediately on published Cloud Run & localhost)
+  try {
+    const res = await fetch(base + apiPath, {
+      method,
+      credentials: 'include',
+      redirect: 'manual',
+      headers: method === 'POST' ? { 'Content-Type': 'application/json' } : {},
+      body: method === 'POST' ? bodyText : undefined,
+    });
+
+    if (res.type !== 'opaqueredirect' && res.status !== 0 && !(res.status >= 300 && res.status < 400)) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('json')) {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, status: res.status, base, error: data.error || 'HTTP ' + res.status };
+        }
+        return { ok: true, status: res.status, base, data, via: 'direct' };
+      }
+    }
+  } catch {
+    // Fall through to same-origin VaultDesk tab relay (handles AI Studio preview IAP proxy cleanly)
+  }
+
+  // 2. Fallback path: Same-origin fetch inside any open VaultDesk tab (fixes Failed to fetch on preview URLs!)
+  try {
+    const relayed = await relayFetchThroughVaultDeskTab(base, apiPath, method, bodyText);
+    if (relayed && relayed.ok && relayed.data) {
+      return { ok: true, status: relayed.status || 200, base, data: relayed.data, via: 'tab-relay' };
+    }
+    if (relayed && relayed.data && relayed.data.error) {
+      return { ok: false, status: relayed.status || 500, base, error: relayed.data.error };
+    }
+  } catch {
+    // No open VaultDesk tab or scripting blocked
+  }
+
+  return {
+    ok: false,
+    needsTabOpen: true,
+    serverUrl: base,
+    error:
+      'AI Studio preview URLs require an open VaultDesk tab for authentication (or publish VaultDesk to Cloud Run). Click "Open VaultDesk Tab" below, let it load, then click Advise again.',
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
+  if (msg.type === 'OPEN_VAULTDESK_TAB') {
+    (async () => {
+      const base = (msg.serverUrl || (await getServerUrl())).replace(/\\/+$/, '');
+      const existing = await chrome.tabs.query({ url: base + '/*' });
+      if (existing && existing[0] && existing[0].id != null) {
+        await chrome.tabs.update(existing[0].id, { active: true });
+      } else {
+        await chrome.tabs.create({ url: base, active: true });
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
   if (msg.type === 'VAULTDESK_HEALTH') {
     (async () => {
-      try {
-        const base = (msg.serverUrl || (await getServerUrl())).replace(/\\/+$/, '');
-        const res = await fetch(base + '/api/health', { method: 'GET' });
-        const data = await res.json().catch(() => ({}));
-        sendResponse({ ok: res.ok && Boolean(data.ok), status: res.status, base });
-      } catch (err) {
-        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
-      }
+      const base = (msg.serverUrl || (await getServerUrl())).replace(/\\/+$/, '');
+      const result = await callVaultDeskApi(base, '/api/health', 'GET');
+      sendResponse({
+        ok: Boolean(result.ok && result.data && result.data.ok),
+        status: result.status,
+        base,
+        via: result.via,
+        needsTabOpen: result.needsTabOpen,
+        error: result.error,
+      });
     })();
     return true;
   }
 
   if (msg.type === 'VAULTDESK_ASSIST') {
     (async () => {
-      try {
-        const base = (await getServerUrl()).replace(/\\/+$/, '');
-        const res = await fetch(base + '/api/assist', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(msg.payload || {}),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          sendResponse({ ok: false, error: data.error || 'HTTP ' + res.status });
-          return;
-        }
-        sendResponse({ ok: true, data });
-      } catch (err) {
-        sendResponse({
-          ok: false,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Could not reach VaultDesk server. Check Settings URL.',
-        });
-      }
+      const base = (await getServerUrl()).replace(/\\/+$/, '');
+      const result = await callVaultDeskApi(base, '/api/assist', 'POST', msg.payload || {});
+      sendResponse(result);
     })();
     return true;
   }
@@ -210,8 +353,142 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === 'PANEL_REPLIES_CAPTURED') {
+    chrome.runtime.sendMessage({
+      type: 'PANEL_REPLIES_PUSH',
+      count: msg.count || 0,
+      endpoint: msg.endpoint || '',
+    }).catch(() => {});
+    return false;
+  }
+
   return false;
 });
+`;
+
+  const pageHookJs = `(() => {
+  if (window.__vaultDeskPageHookLoaded) return;
+  window.__vaultDeskPageHookLoaded = true;
+
+  function looksLikeQuickReplyItem(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    // Skip tickets, chat messages, or invoices/orders
+    if ('ticket_id' in item || 'sender_id' in item || 'message_id' in item || 'invoice_id' in item) {
+      return false;
+    }
+    const titleVal = item.title ?? item.name ?? item.shortcut ?? item.label ?? item.scenario ?? item.command;
+    const bodyVal = item.content ?? item.body ?? item.message ?? item.text ?? item.reply ?? item.html;
+    return (
+      typeof titleVal === 'string' &&
+      titleVal.trim().length >= 2 &&
+      typeof bodyVal === 'string' &&
+      bodyVal.trim().length >= 4
+    );
+  }
+
+  function extractQuickReplyArray(node, depth) {
+    if (!node || depth > 4) return null;
+    if (Array.isArray(node)) {
+      if (node.length >= 2) {
+        const matches = node.filter(looksLikeQuickReplyItem);
+        if (matches.length >= 2 && matches.length >= Math.floor(node.length * 0.5)) {
+          return matches;
+        }
+      }
+      return null;
+    }
+    if (typeof node === 'object') {
+      const keys = Object.keys(node);
+      for (let i = 0; i < keys.length; i++) {
+        const found = extractQuickReplyArray(node[keys[i]], depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function emitIfQuickReplies(payload, endpoint) {
+    try {
+      const found = extractQuickReplyArray(payload, 0);
+      if (!found || found.length === 0) return;
+      const mapped = found.slice(0, 150).map((item) => ({
+        id: item.id != null ? String(item.id) : '',
+        title: String(item.title ?? item.name ?? item.shortcut ?? item.label ?? item.scenario ?? item.command ?? '').trim(),
+        shortcut: typeof item.shortcut === 'string' ? item.shortcut.trim() : '',
+        category: typeof item.category === 'string' ? item.category.trim() : '',
+        content: String(item.content ?? item.body ?? item.message ?? item.text ?? item.reply ?? item.html ?? '').trim(),
+      }));
+      window.postMessage(
+        {
+          source: 'VAULTDESK_PAGE_HOOK',
+          type: 'QUICK_REPLIES_CAPTURED',
+          endpoint: String(endpoint || ''),
+          replies: mapped,
+        },
+        window.location.origin
+      );
+    } catch {
+      // Passive read-only observer — never interfere with panel requests
+    }
+  }
+
+  // Passive read-only wrapper on window.fetch
+  const originalFetch = window.fetch;
+  if (typeof originalFetch === 'function') {
+    window.fetch = function (...args) {
+      const reqUrl =
+        typeof args[0] === 'string'
+          ? args[0]
+          : args[0] && typeof args[0].url === 'string'
+            ? args[0].url
+            : '';
+      const promise = originalFetch.apply(this, args);
+      promise
+        .then((response) => {
+          try {
+            if (!response || !response.ok) return;
+            const ct = response.headers ? response.headers.get('content-type') || '' : '';
+            if (!ct.includes('json')) return;
+            if (reqUrl && /\\/api\\/tickets\\/\\d+/i.test(reqUrl)) return;
+            response
+              .clone()
+              .json()
+              .then((json) => emitIfQuickReplies(json, reqUrl))
+              .catch(() => {});
+          } catch {
+            // ignore
+          }
+        })
+        .catch(() => {});
+      return promise;
+    };
+  }
+
+  // Passive read-only wrapper on XMLHttpRequest
+  const origOpen = XMLHttpRequest.prototype.open;
+  const origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    this.__vdUrl = typeof url === 'string' ? url : '';
+    return origOpen.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (...args) {
+    this.addEventListener('load', function () {
+      try {
+        if (this.status < 200 || this.status >= 300) return;
+        const ct = this.getResponseHeader('content-type') || '';
+        if (!ct.includes('json')) return;
+        if (this.__vdUrl && /\\/api\\/tickets\\/\\d+/i.test(this.__vdUrl)) return;
+        if (typeof this.responseText === 'string' && this.responseText.length > 10) {
+          const json = JSON.parse(this.responseText);
+          emitIfQuickReplies(json, this.__vdUrl || '');
+        }
+      } catch {
+        // ignore
+      }
+    });
+    return origSend.apply(this, args);
+  };
+})();
 `;
 
   const contentJs = `(() => {
@@ -222,8 +499,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   function stripHtmlEntities(text) {
     return text
+      .replace(/<a\\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\\/a>/gi, (_m, href, label) => {
+        const cleanLabel = String(label || '').replace(/<[^>]+>/g, '').trim();
+        if (!cleanLabel || cleanLabel.includes(href)) return href;
+        return cleanLabel + ' (' + href + ')';
+      })
       .replace(/<br\\s*\\/?>/gi, '\\n')
       .replace(/<\\/p>\\s*<p[^>]*>/gi, '\\n')
+      .replace(/<\\/li>\\s*<li[^>]*>/gi, '\\n')
       .replace(/<[^>]+>/g, ' ')
       .replace(/&amp;/gi, '&')
       .replace(/&gt;/gi, '>')
@@ -253,16 +536,210 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .trim();
   }
 
+  function cleanQuickReplyBody(text) {
+    if (typeof text !== 'string') return '';
+    return stripHtmlEntities(text)
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL]')
+      .replace(/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/g, '[IP]')
+      .trim();
+  }
+
+  function classifyReplyCategory(title, body) {
+    const lower = (title + ' ' + body).toLowerCase();
+    if (/\\b(close|closing|loop back|trustpilot|anything else)\\b/.test(lower)) {
+      return 'Follow-ups & Ticket Closures';
+    }
+    if (/\\b(refund|swap|payment|invoice|crypto|code 59|reseller|discount|paypal)\\b/.test(lower)) {
+      return 'Billing, Payments & Reseller Inquiries';
+    }
+    if (/\\b(escalat|admin|dev|update|testing|ban form|ban report|hvci)\\b/.test(lower)) {
+      return 'Escalations & Software Updates';
+    }
+    if (/\\b(loader|spoofer|menu|error|0x|dcontrol|sordum|anydesk|rustdesk|vbs|fix|download|pc|frost|spectrum|crimson|serenity)\\b/.test(lower)) {
+      return 'Troubleshooting & Intake';
+    }
+    return 'Custom Team Macro';
+  }
+
+  function normalizePanelReplies(rawList, endpoint) {
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const item = rawList[i];
+      if (!item || typeof item !== 'object') continue;
+      const rawTitle = String(item.title ?? item.scenario ?? item.name ?? item.shortcut ?? '').trim();
+      const rawBody = String(item.content ?? item.reply ?? item.body ?? item.message ?? item.text ?? '').trim();
+      const scenario = stripHtmlEntities(rawTitle).slice(0, 120);
+      const reply = cleanQuickReplyBody(rawBody).slice(0, 1500);
+      if (scenario.length < 2 || reply.length < 4) continue;
+      const key = scenario.toLowerCase() + '::' + reply.slice(0, 60).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: 'panel-' + (item.id ? String(item.id).replace(/[^a-zA-Z0-9_-]/g, '') : String(i + 1)),
+        category: classifyReplyCategory(scenario, reply),
+        scenario,
+        subtitle: item.shortcut ? 'Panel shortcut: ' + String(item.shortcut).slice(0, 60) : 'Saved Support Panel Quick Reply (⚡)',
+        reply,
+        source: endpoint ? 'Support Panel Quick Replies (' + String(endpoint).slice(0, 60) + ')' : 'Support Panel Quick Replies (⚡)',
+      });
+    }
+    return out.slice(0, 150);
+  }
+
+  async function saveCapturedPanelReplies(rawList, endpoint) {
+    const normalized = normalizePanelReplies(rawList, endpoint);
+    if (normalized.length === 0) return [];
+    const existing = await chrome.storage.local.get(['panelQuickReplies', 'panelQuickRepliesMeta']);
+    const prev = Array.isArray(existing.panelQuickReplies) ? existing.panelQuickReplies : [];
+    if (endpoint === 'dom-popover' && prev.length >= normalized.length) {
+      return prev;
+    }
+    const meta = {
+      updatedAt: new Date().toISOString(),
+      endpoint: endpoint || 'auto-captured',
+      count: normalized.length,
+    };
+    await chrome.storage.local.set({
+      panelQuickReplies: normalized,
+      panelQuickRepliesMeta: meta,
+    });
+    chrome.runtime.sendMessage({
+      type: 'PANEL_REPLIES_CAPTURED',
+      count: normalized.length,
+      endpoint: meta.endpoint,
+    }).catch(() => {});
+    return normalized;
+  }
+
+  // Receive passive quick reply captures from page-hook.js (MAIN world)
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || data.source !== 'VAULTDESK_PAGE_HOOK' || data.type !== 'QUICK_REPLIES_CAPTURED') return;
+    if (Array.isArray(data.replies) && data.replies.length > 0) {
+      saveCapturedPanelReplies(data.replies, data.endpoint || 'panel-api').catch(() => {});
+    }
+  });
+
+  function extractQuickReplyArrayFromApi(node, depth) {
+    if (!node || depth > 4) return null;
+    if (Array.isArray(node)) {
+      if (node.length >= 1) {
+        const matches = node.filter((item) => {
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+          if ('ticket_id' in item || 'sender_id' in item || 'invoice_id' in item) return false;
+          const t = item.title ?? item.name ?? item.shortcut ?? item.label ?? item.scenario;
+          const b = item.content ?? item.body ?? item.message ?? item.text ?? item.reply ?? item.html;
+          return typeof t === 'string' && t.trim().length >= 2 && typeof b === 'string' && b.trim().length >= 4;
+        });
+        if (matches.length >= 1) return matches;
+      }
+      return null;
+    }
+    if (typeof node === 'object') {
+      const keys = Object.keys(node);
+      for (let i = 0; i < keys.length; i++) {
+        const found = extractQuickReplyArrayFromApi(node[keys[i]], depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function scrapeOpenQuickRepliesPopover() {
+    const searchInput = document.querySelector('input[placeholder*="replies" i], input[placeholder*="quick" i], input[placeholder*="canned" i]');
+    if (!searchInput) return [];
+    let container = searchInput.parentElement;
+    for (let i = 0; i < 5 && container && container.parentElement; i++) {
+      if (container.querySelectorAll('button, [role="option"], [role="menuitem"], li').length >= 3) {
+        break;
+      }
+      container = container.parentElement;
+    }
+    if (!container) return [];
+    const rows = container.querySelectorAll('button, [role="option"], [role="menuitem"], li, div[tabindex]');
+    const items = [];
+    rows.forEach((row) => {
+      const children = Array.from(row.children || []).filter((c) => (c.textContent || '').trim().length > 0);
+      if (children.length >= 2) {
+        const title = (children[0].textContent || '').trim();
+        const body = (children[1].textContent || '').trim();
+        if (title.length >= 2 && body.length >= 4 && !/^manage$/i.test(title)) {
+          items.push({ title, content: body });
+        }
+      }
+    });
+    return items;
+  }
+
+  async function probePanelQuickReplies() {
+    const candidateEndpoints = [
+      '/api/tickets/canned',
+      '/api/quick-replies',
+      '/api/quick-replies?page_size=200',
+      '/api/canned-responses',
+      '/api/saved-replies',
+      '/api/replies',
+      '/api/macros',
+      '/api/templates',
+      '/api/tickets/quick-replies',
+      '/api/support/quick-replies',
+    ];
+    for (let i = 0; i < candidateEndpoints.length; i++) {
+      const url = candidateEndpoints[i];
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) continue;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('json')) continue;
+        const json = await res.json();
+        const list = extractQuickReplyArrayFromApi(json, 0);
+        if (list && list.length > 0) {
+          const saved = await saveCapturedPanelReplies(list, url);
+          return { ok: true, count: saved.length, replies: saved, source: url };
+        }
+      } catch {
+        // continue probing
+      }
+    }
+
+    const stored = await chrome.storage.local.get(['panelQuickReplies', 'panelQuickRepliesMeta']);
+    if (Array.isArray(stored.panelQuickReplies) && stored.panelQuickReplies.length > 0) {
+      return {
+        ok: true,
+        count: stored.panelQuickReplies.length,
+        replies: stored.panelQuickReplies,
+        source: (stored.panelQuickRepliesMeta && stored.panelQuickRepliesMeta.endpoint) || 'cached',
+      };
+    }
+
+    const domItems = scrapeOpenQuickRepliesPopover();
+    if (domItems.length > 0) {
+      const saved = await saveCapturedPanelReplies(domItems, 'dom-popover');
+      return { ok: true, count: saved.length, replies: saved, source: 'dom-popover' };
+    }
+
+    return {
+      ok: false,
+      count: 0,
+      replies: [],
+      error: 'Click the ⚡ thunder icon (or Manage) on your support panel once so VaultDesk can auto-capture all saved replies.',
+    };
+  }
+
   function isSystemNoiseMessage(text) {
     return /^\\S+\\s+(?:closed|reopened)\\s+this\\s+ticket\\b/i.test(text);
   }
 
   function detectActiveTicketId() {
-    // 1. URL match (e.g. /tickets/23401 or ?ticket=23401)
     const urlMatch = window.location.href.match(/(?:tickets?\\/|ticket(?:_id)?=)(\\d{4,7})\\b/i);
     if (urlMatch) return urlMatch[1];
 
-    // 2. Visible header badge in the support panel (e.g. "#23401" next to OPEN / TECHNICAL)
     const candidates = document.querySelectorAll('span, div, p, h1, h2, h3, button');
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
@@ -276,6 +753,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     }
     return null;
+  }
+
+  async function detectLatestTicketId() {
+    const active = detectActiveTicketId();
+    if (active) return Number(active);
+    try {
+      const res = await fetch('/api/tickets?page_size=25', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const rows =
+        (json && json.data && Array.isArray(json.data.tickets) && json.data.tickets) ||
+        (json && Array.isArray(json.data) && json.data) ||
+        (json && Array.isArray(json.tickets) && json.tickets) ||
+        [];
+      let maxId = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const id = Number(rows[i] && (rows[i].ticket_id || rows[i].id));
+        if (Number.isFinite(id) && id > maxId) maxId = id;
+      }
+      return maxId > 0 ? maxId : null;
+    } catch {
+      return null;
+    }
   }
 
   async function fetchRedactedTicket(ticketId) {
@@ -337,7 +841,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       });
     }
 
-    // Strictly return ONLY redacted, non-PII operational fields
     return {
       ticketId: String((ticket && ticket.ticket_id) || ticketId),
       department: String(department || '').slice(0, 80),
@@ -347,6 +850,107 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       problemType: String((ticket && ticket.problem_type) || '').slice(0, 80),
       recentMessages: messages,
     };
+  }
+
+  async function fetchTicketForBulkExport(ticketId, opts) {
+    try {
+      const res = await fetch('/api/tickets/' + encodeURIComponent(ticketId), {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        return { ok: true, skipped: true };
+      }
+      const json = await res.json().catch(() => null);
+      const payload = json && json.data ? json.data : json;
+      const ticket = payload && payload.ticket ? payload.ticket : null;
+      if (!ticket || typeof ticket !== 'object') {
+        return { ok: true, skipped: true };
+      }
+
+      const isClosed = Boolean(ticket.closed) || String(ticket.status || '').toLowerCase() === 'closed';
+      const hasStaff = Boolean(ticket.has_staff_response);
+      if (opts && opts.onlyStaffResponse && !hasStaff) {
+        return { ok: true, skipped: true };
+      }
+      if (opts && opts.closedOnly && !isClosed) {
+        return { ok: true, skipped: true };
+      }
+
+      const customerUserId =
+        ticket.cv_users_cv_tickets_ticket_userTocv_users &&
+        ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id != null
+          ? String(ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id)
+          : null;
+
+      const rawMessages = Array.isArray(payload.messages)
+        ? payload.messages
+        : Array.isArray(ticket.messages)
+          ? ticket.messages
+          : [];
+
+      const messages = rawMessages
+        .filter((m) => m && typeof (m.message || m.content || m.text) === 'string')
+        .map((m) => {
+          const senderId = m.sender_id != null ? String(m.sender_id) : '';
+          const isCustomer =
+            (customerUserId && senderId === customerUserId) ||
+            m.role === 'customer' ||
+            m.role === 'user';
+          const text = redactSensitiveText(m.message || m.content || m.text || '');
+          return {
+            role: isCustomer ? 'customer' : 'agent',
+            text,
+            created_at: m.created_at || m.timestamp || null,
+          };
+        })
+        .filter((m) => m.text.length > 0 && !isSystemNoiseMessage(m.text));
+
+      let internalNotes = [];
+      if (opts && opts.includeNotes) {
+        try {
+          const nRes = await fetch('/api/tickets/' + encodeURIComponent(ticketId) + '/notes?page=1', {
+            method: 'GET',
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          });
+          if (nRes.ok) {
+            const nJson = await nRes.json().catch(() => null);
+            const rawNotes =
+              (nJson && nJson.data && Array.isArray(nJson.data.notes) && nJson.data.notes) ||
+              (nJson && Array.isArray(nJson.data) && nJson.data) ||
+              (nJson && Array.isArray(nJson.notes) && nJson.notes) ||
+              [];
+            internalNotes = rawNotes
+              .map((n) => redactSensitiveText(String((n && (n.note || n.content || n.message || n.text)) || '')))
+              .filter((t) => t.length > 0);
+          }
+        } catch {
+          // ignore notes fetch failure
+        }
+      }
+
+      return {
+        ok: true,
+        skipped: false,
+        record: {
+          ticket_id: Number(ticket.ticket_id || ticketId),
+          status: String(ticket.status || ''),
+          closed: isClosed,
+          has_staff_response: hasStaff,
+          department: String((ticket.cv_departments && ticket.cv_departments.title) || ''),
+          product: String((ticket.cv_products && (ticket.cv_products.title || ticket.cv_products.name)) || ''),
+          topic: redactSensitiveText(String(ticket.topic || '')),
+          problem_type: String(ticket.problem_type || ''),
+          created_at: ticket.created_at || null,
+          messages,
+          internal_notes: internalNotes,
+        },
+      };
+    } catch {
+      return { ok: true, skipped: true };
+    }
   }
 
   function findReplyTextarea() {
@@ -429,6 +1033,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
 
+    if (msg.type === 'GET_LATEST_TICKET_ID') {
+      (async () => {
+        const latestId = await detectLatestTicketId();
+        sendResponse({ ok: Boolean(latestId), ticketId: latestId });
+      })();
+      return true;
+    }
+
+    if (msg.type === 'EXPORT_SINGLE_TICKET') {
+      (async () => {
+        const result = await fetchTicketForBulkExport(msg.ticketId, msg.options || {});
+        sendResponse(result);
+      })();
+      return true;
+    }
+
+    if (msg.type === 'SYNC_PANEL_REPLIES') {
+      (async () => {
+        try {
+          const result = await probePanelQuickReplies();
+          sendResponse(result);
+        } catch (err) {
+          sendResponse({ ok: false, count: 0, replies: [], error: err instanceof Error ? err.message : String(err) });
+        }
+      })();
+      return true;
+    }
+
     if (msg.type === 'INSERT_REPLY') {
       const result = insertIntoReplyBox(typeof msg.text === 'string' ? msg.text : '');
       sendResponse(result);
@@ -449,13 +1081,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
+    <div id="live-shell-wrap" class="live-shell-wrap hidden">
+      <iframe
+        id="live-panel-frame"
+        class="live-panel-frame"
+        title="VaultDesk Live Copilot"
+        allow="clipboard-write"
+      ></iframe>
+    </div>
+
+    <div id="local-fallback-shell" class="local-fallback-shell">
+      <div id="live-mode-bar" class="live-mode-bar">
+        <span id="live-mode-text">Connecting to live auto-updating UI...</span>
+        <button id="btn-retry-live" class="btn-subtle" type="button">Retry Live</button>
+      </div>
     <header class="topbar">
       <div class="brand">
         <span class="brand-name">VaultDesk</span>
-        <span class="brand-tag">Copilot</span>
+        <span class="brand-tag">v1.3</span>
       </div>
       <nav class="tabs" role="tablist">
         <button id="tab-assist" class="tab active" type="button">Assist</button>
+        <button id="tab-macros" class="tab" type="button">Macros</button>
+        <button id="tab-export" class="tab" type="button">Export</button>
         <button id="tab-notes" class="tab" type="button">Notes</button>
         <button id="tab-settings" class="tab" type="button">Settings</button>
       </nav>
@@ -466,7 +1114,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         <div class="ticket-row">
           <div>
             <div id="ticket-title" class="ticket-id">No ticket detected</div>
-            <div id="ticket-meta" class="muted">Open any ticket on ${panelDomain}</div>
+            <div id="ticket-meta" class="muted">Open any ticket on ${panelDomainsLabel}</div>
+            <div id="macros-indicator" class="muted accent-note"></div>
           </div>
           <button id="btn-refresh" class="btn-subtle" type="button">Read Ticket</button>
         </div>
@@ -488,6 +1137,64 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       <div id="result-container" class="results"></div>
     </main>
 
+    <main id="view-macros" class="view hidden">
+      <section class="card">
+        <div class="ticket-row">
+          <div>
+            <h2 class="section-title">Panel Quick Replies (⚡)</h2>
+            <p id="macros-summary" class="muted">0 panel macros captured yet.</p>
+          </div>
+          <button id="btn-sync-macros" class="btn-subtle" type="button">Sync Panel</button>
+        </div>
+        <p class="muted">
+          Click Sync Panel (reads /api/tickets/canned) or press the ⚡ thunder icon on your support panel once to auto-capture all saved replies.
+        </p>
+        <div class="btn-row">
+          <button id="btn-export-macros" class="btn-primary" type="button">Export (.json)</button>
+          <button id="btn-copy-macros" class="btn-subtle" type="button">Copy JSON</button>
+        </div>
+        <div id="macros-status" class="muted"></div>
+        <input id="macros-search" type="text" placeholder="Search synced panel replies..." />
+      </section>
+      <div id="macros-list" class="results"></div>
+    </main>
+
+    <main id="view-export" class="view hidden">
+      <section class="card">
+        <h2 class="section-title">Bulk Ticket Capture (Redacted JSON)</h2>
+        <p class="muted">
+          Scans recent tickets backwards from your active support panel tab, redacts emails, IPs, license keys &amp; remote IDs locally, and downloads one clean training JSON file.
+        </p>
+        <label class="field-label" for="export-start-id">Start Ticket ID (leave blank for latest)</label>
+        <input id="export-start-id" type="text" placeholder="e.g. 23401 (auto-detects if blank)" />
+
+        <label class="field-label" for="export-count">How many tickets to scan backwards</label>
+        <input id="export-count" type="number" min="1" max="1000" value="200" />
+
+        <label class="toggle">
+          <input id="export-only-staff" type="checkbox" checked />
+          <span>Only tickets with staff response</span>
+        </label>
+        <label class="toggle">
+          <input id="export-closed-only" type="checkbox" />
+          <span>Closed tickets only</span>
+        </label>
+        <label class="toggle">
+          <input id="export-include-notes" type="checkbox" checked />
+          <span>Include internal agent notes</span>
+        </label>
+
+        <div class="btn-row">
+          <button id="btn-export-tickets" class="btn-primary" type="button">Export Redacted JSON</button>
+          <button id="btn-stop-export" class="btn-subtle hidden" type="button">Stop &amp; Save</button>
+        </div>
+        <div id="export-progress-wrap" class="progress-wrap hidden">
+          <div id="export-progress-bar" class="progress-bar"></div>
+        </div>
+        <div id="export-status" class="muted"></div>
+      </section>
+    </main>
+
     <main id="view-notes" class="view hidden">
       <section class="card">
         <h2 class="section-title">Quick Shift Note (/add-note)</h2>
@@ -503,16 +1210,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     <main id="view-settings" class="view hidden">
       <section class="card">
         <h2 class="section-title">VaultDesk Server Connection</h2>
-        <p class="muted">Points to your hosted VaultDesk server (keeps Gemini API key server-side).</p>
+        <p class="muted">Points to your VaultDesk server. If using an AI Studio preview URL, keep one VaultDesk tab open in Chrome so the Copilot can relay securely.</p>
         <label class="field-label" for="input-server-url">VaultDesk Server URL</label>
         <input id="input-server-url" type="url" placeholder="${vaultDeskOrigin}" />
         <div class="btn-row">
           <button id="btn-save-settings" class="btn-primary" type="button">Save URL</button>
           <button id="btn-test-conn" class="btn-subtle" type="button">Test Connection</button>
+          <button id="btn-open-vd" class="btn-subtle" type="button">Open VaultDesk Tab</button>
         </div>
         <div id="settings-status" class="muted"></div>
       </section>
     </main>
+    </div>
 
     <script src="sidepanel.js"></script>
   </body>
@@ -530,6 +1239,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   --accent: #0284c7;
   --accent-hover: #0369a1;
   --emerald: #10b981;
+  --emerald-bg: rgba(16, 185, 129, 0.14);
+  --emerald-border: rgba(16, 185, 129, 0.4);
+  --emerald-text: #a7f3d0;
   --amber-bg: rgba(245, 158, 11, 0.14);
   --amber-border: rgba(245, 158, 11, 0.45);
   --amber-text: #fde68a;
@@ -538,6 +1250,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 }
 
 * { box-sizing: border-box; }
+html, body { height: 100%; }
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -545,6 +1258,31 @@ body {
   color: var(--text);
   font-size: 13px;
   line-height: 1.45;
+}
+.live-shell-wrap {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  z-index: 20;
+}
+.live-panel-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.live-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #0b1220;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .topbar {
@@ -554,25 +1292,27 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 9px 10px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
-.brand { display: flex; align-items: baseline; gap: 6px; }
-.brand-name { font-weight: 700; font-size: 14px; letter-spacing: -0.02em; }
-.brand-tag { font-size: 11px; color: #38bdf8; font-weight: 600; }
+.brand { display: flex; align-items: baseline; gap: 4px; shrink: 0; }
+.brand-name { font-weight: 700; font-size: 13px; letter-spacing: -0.02em; }
+.brand-tag { font-size: 10px; color: #38bdf8; font-weight: 600; }
 
-.tabs { display: flex; gap: 4px; }
+.tabs { display: flex; gap: 2px; flex-wrap: nowrap; }
 .tab {
   background: transparent;
   color: var(--muted);
   border: 1px solid transparent;
-  padding: 4px 8px;
+  padding: 4px 6px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
 }
 .tab.active {
   background: var(--surface-2);
@@ -592,14 +1332,25 @@ body {
   flex-direction: column;
   gap: 8px;
 }
+.card.closure-ready {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+}
+.card.closure-hold {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
 
 .ticket-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .ticket-id { font-weight: 700; font-size: 14px; }
 .muted { color: var(--muted); font-size: 12px; margin: 0; }
+.accent-note { color: #38bdf8; font-size: 11px; margin-top: 2px; }
 .section-title { margin: 0; font-size: 13px; font-weight: 700; }
+.closure-title-ready { color: var(--emerald-text); }
+.closure-title-hold { color: var(--amber-text); }
 .field-label { font-size: 11px; color: var(--muted); font-weight: 600; }
 
-input[type="text"], input[type="url"], textarea {
+input[type="text"], input[type="url"], input[type="number"], textarea {
   width: 100%;
   background: var(--surface-2);
   color: var(--text);
@@ -648,9 +1399,27 @@ input:focus, textarea:focus { outline: none; border-color: var(--accent); }
   font-size: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .banner.error { background: var(--rose-bg); color: var(--rose-text); border-color: rgba(244,63,94,0.4); }
 .banner.warn { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
+
+.progress-wrap {
+  width: 100%;
+  height: 7px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 120ms ease;
+}
 
 .results { display: flex; flex-direction: column; gap: 10px; }
 .reply-box {
@@ -675,31 +1444,85 @@ input:focus, textarea:focus { outline: none; border-color: var(--accent); }
 
 let activeTicket = null;
 let isLoading = false;
+let cachedPanelReplies = [];
+let exportCancelled = false;
+let exportRunning = false;
 
 const el = (id) => document.getElementById(id);
 
-function setBanner(text, kind) {
+function setBanner(text, kind, actionLabel, onAction) {
   const box = el('status-banner');
+  box.replaceChildren();
   if (!text) {
     box.className = 'banner hidden';
-    box.textContent = '';
     return;
   }
   box.className = 'banner' + (kind ? ' ' + kind : '');
-  box.textContent = text;
+  const span = document.createElement('span');
+  span.textContent = text;
+  box.appendChild(span);
+  if (actionLabel && typeof onAction === 'function') {
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    row.appendChild(makeButton(actionLabel, 'btn-subtle', onAction));
+    box.appendChild(row);
+  }
 }
 
 function switchTab(name) {
-  ['assist', 'notes', 'settings'].forEach((t) => {
+  ['assist', 'macros', 'export', 'notes', 'settings'].forEach((t) => {
     el('view-' + t).classList.toggle('hidden', t !== name);
     el('tab-' + t).classList.toggle('active', t === name);
   });
   if (name === 'notes') renderNotesList();
+  if (name === 'macros') renderMacrosList();
 }
 
 async function getActiveTab() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs && tabs[0] ? tabs[0] : null;
+}
+
+async function refreshMacrosState() {
+  const stored = await chrome.storage.local.get(['panelQuickReplies', 'panelQuickRepliesMeta']);
+  cachedPanelReplies = Array.isArray(stored.panelQuickReplies) ? stored.panelQuickReplies : [];
+  const count = cachedPanelReplies.length;
+  const ind = el('macros-indicator');
+  if (ind) {
+    ind.textContent = count > 0 ? count + ' panel ⚡ quick replies synced' : '';
+  }
+  const summary = el('macros-summary');
+  if (summary) {
+    const ep = stored.panelQuickRepliesMeta && stored.panelQuickRepliesMeta.endpoint
+      ? ' · ' + stored.panelQuickRepliesMeta.endpoint
+      : '';
+    summary.textContent =
+      count > 0
+        ? count + ' panel quick replies captured' + ep
+        : '0 panel quick replies captured yet.';
+  }
+}
+
+async function syncPanelMacros() {
+  const tab = await getActiveTab();
+  const statusEl = el('macros-status');
+  if (!tab || !tab.id) {
+    statusEl.textContent = 'Switch to your ${panelDomainsLabel} tab first.';
+    return;
+  }
+  statusEl.textContent = 'Checking support panel (/api/tickets/canned)...';
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'SYNC_PANEL_REPLIES' });
+    await refreshMacrosState();
+    renderMacrosList();
+    if (res && res.ok) {
+      statusEl.textContent = 'Synced ' + res.count + ' saved quick replies (' + (res.source || 'panel') + ').';
+    } else {
+      statusEl.textContent = (res && res.error) || 'Click the ⚡ thunder icon in the support panel once to auto-capture.';
+    }
+  } catch {
+    statusEl.textContent = 'Open your ${panelDomainsLabel} support tab, then click Sync Panel or the ⚡ thunder icon once.';
+  }
 }
 
 async function readTicketFromPage(forcedTicketId) {
@@ -731,7 +1554,7 @@ async function readTicketFromPage(forcedTicketId) {
     return activeTicket;
   } catch {
     el('ticket-title').textContent = 'Support panel not open';
-    el('ticket-meta').textContent = 'Switch to your ${panelDomain} support tab and click Read Ticket.';
+    el('ticket-meta').textContent = 'Switch to your ${panelDomainsLabel} support tab and click Read Ticket.';
     return null;
   }
 }
@@ -767,6 +1590,19 @@ function makeButton(label, cls, onClick) {
   b.textContent = label;
   b.addEventListener('click', () => onClick(b));
   return b;
+}
+
+function downloadJsonFile(filename, dataObj) {
+  const payload = JSON.stringify(dataObj, null, 2);
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 function renderAssistResult(data) {
@@ -833,6 +1669,39 @@ function renderAssistResult(data) {
     container.appendChild(card);
   }
 
+  if (data.closureCheck && data.closureCheck.suggestedClosureReply) {
+    const ready = Boolean(data.closureCheck.canAskToClose);
+    const card = document.createElement('section');
+    card.className = 'card ' + (ready ? 'closure-ready' : 'closure-hold');
+
+    const h = document.createElement('h3');
+    h.className = 'section-title ' + (ready ? 'closure-title-ready' : 'closure-title-hold');
+    h.textContent = ready
+      ? 'Ticket Closure Check — Ask to Close Now'
+      : 'Ticket Closure Check — Confirm Fix Before Closing';
+
+    const reason = document.createElement('p');
+    reason.className = 'muted';
+    reason.textContent = data.closureCheck.reason || '';
+
+    const box = document.createElement('div');
+    box.className = 'reply-box';
+    box.textContent = data.closureCheck.suggestedClosureReply;
+
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    actions.append(
+      makeButton('Insert Close Reply', 'btn-primary', (b) =>
+        insertIntoChat(data.closureCheck.suggestedClosureReply, b)
+      ),
+      makeButton('Copy Close Reply', 'btn-subtle', (b) =>
+        copyText(data.closureCheck.suggestedClosureReply, b)
+      )
+    );
+    card.append(h, reason, box, actions);
+    container.appendChild(card);
+  }
+
   if (Array.isArray(data.internalContext) && data.internalContext.length > 0) {
     const card = document.createElement('section');
     card.className = 'card';
@@ -880,7 +1749,7 @@ async function runAssist(forcedTicketId) {
   isLoading = true;
   el('btn-advise').disabled = true;
   el('btn-advise').textContent = 'Analyzing ticket...';
-  setBanner('Checking Live Notes, Shift Playbooks, Quick Replies, and guide.cheatvault.net...');
+  setBanner('Checking Live Notes, Shift Playbooks, Panel Quick Replies, and guide.cheatvault.net...');
 
   try {
     const ticket = await readTicketFromPage(forcedTicketId);
@@ -890,8 +1759,9 @@ async function runAssist(forcedTicketId) {
       return;
     }
 
-    const stored = await chrome.storage.local.get(['shiftNotes']);
+    const stored = await chrome.storage.local.get(['shiftNotes', 'panelQuickReplies']);
     const savedNotes = Array.isArray(stored.shiftNotes) ? stored.shiftNotes : [];
+    const panelReplies = Array.isArray(stored.panelQuickReplies) ? stored.panelQuickReplies : [];
 
     const response = await chrome.runtime.sendMessage({
       type: 'VAULTDESK_ASSIST',
@@ -899,11 +1769,21 @@ async function runAssist(forcedTicketId) {
         message: customMsg,
         ticketContext: ticket || undefined,
         activeNotes: savedNotes.length > 0 ? savedNotes : undefined,
+        quickReplies: panelReplies.length > 0 ? panelReplies : undefined,
       },
     });
 
     if (!response || !response.ok) {
-      setBanner((response && response.error) || 'Failed to get assistance from VaultDesk.', 'error');
+      if (response && response.needsTabOpen) {
+        setBanner(
+          response.error || 'Open your VaultDesk tab once, then retry.',
+          'warn',
+          'Open VaultDesk Tab',
+          () => chrome.runtime.sendMessage({ type: 'OPEN_VAULTDESK_TAB', serverUrl: response.serverUrl })
+        );
+      } else {
+        setBanner((response && response.error) || 'Failed to get assistance from VaultDesk.', 'error');
+      }
       return;
     }
     setBanner('');
@@ -913,6 +1793,146 @@ async function runAssist(forcedTicketId) {
     el('btn-advise').disabled = false;
     el('btn-advise').textContent = 'Advise Me on This Ticket';
   }
+}
+
+async function runBulkTicketExport() {
+  if (exportRunning) return;
+  const tab = await getActiveTab();
+  const statusEl = el('export-status');
+  if (!tab || !tab.id) {
+    statusEl.textContent = 'Switch to your ${panelDomainsLabel} support tab first.';
+    return;
+  }
+
+  let startId = parseInt((el('export-start-id').value || '').replace(/[^0-9]/g, ''), 10);
+  const scanCount = Math.min(1000, Math.max(1, parseInt(el('export-count').value || '200', 10) || 200));
+  const opts = {
+    onlyStaffResponse: el('export-only-staff').checked,
+    closedOnly: el('export-closed-only').checked,
+    includeNotes: el('export-include-notes').checked,
+  };
+
+  exportRunning = true;
+  exportCancelled = false;
+  el('btn-export-tickets').disabled = true;
+  el('btn-stop-export').classList.remove('hidden');
+  el('export-progress-wrap').classList.remove('hidden');
+  el('export-progress-bar').style.width = '0%';
+
+  try {
+    if (!Number.isFinite(startId) || startId <= 0) {
+      statusEl.textContent = 'Detecting latest ticket ID from your support panel...';
+      const latestRes = await chrome.tabs.sendMessage(tab.id, { type: 'GET_LATEST_TICKET_ID' });
+      if (!latestRes || !latestRes.ok || !latestRes.ticketId) {
+        statusEl.textContent = 'Could not detect a ticket ID. Open any ticket or type a Start Ticket ID above.';
+        return;
+      }
+      startId = Number(latestRes.ticketId);
+      el('export-start-id').value = String(startId);
+    }
+
+    const exported = [];
+    for (let i = 0; i < scanCount; i++) {
+      if (exportCancelled) break;
+      const currentId = startId - i;
+      if (currentId <= 0) break;
+
+      const pct = Math.round(((i + 1) / scanCount) * 100);
+      el('export-progress-bar').style.width = pct + '%';
+      statusEl.textContent =
+        'Scanning #' + currentId + ' (' + (i + 1) + '/' + scanCount + ') · ' + exported.length + ' exported...';
+
+      const res = await chrome.tabs
+        .sendMessage(tab.id, {
+          type: 'EXPORT_SINGLE_TICKET',
+          ticketId: currentId,
+          options: opts,
+        })
+        .catch(() => null);
+
+      if (res && res.ok && !res.skipped && res.record) {
+        exported.push(res.record);
+      }
+
+      // Small polite delay to avoid rate limits
+      await new Promise((r) => setTimeout(r, 90));
+    }
+
+    if (exported.length === 0) {
+      statusEl.textContent = 'Finished scanning ' + scanCount + ' tickets — 0 matched your filters.';
+      return;
+    }
+
+    const filename = 'support-chats-' + startId + '-count-' + exported.length + '.json';
+    downloadJsonFile(filename, {
+      exportedAt: new Date().toISOString(),
+      startTicketId: startId,
+      scannedCount: scanCount,
+      exportedCount: exported.length,
+      tickets: exported,
+    });
+    statusEl.textContent =
+      (exportCancelled ? 'Stopped early. ' : 'Done! ') +
+      'Downloaded ' +
+      filename +
+      ' (' +
+      exported.length +
+      ' redacted tickets).';
+  } catch (err) {
+    statusEl.textContent =
+      'Export error: ' + (err instanceof Error ? err.message : 'Make sure your support panel tab is active.');
+  } finally {
+    exportRunning = false;
+    el('btn-export-tickets').disabled = false;
+    el('btn-stop-export').classList.add('hidden');
+  }
+}
+
+async function renderMacrosList() {
+  await refreshMacrosState();
+  const list = el('macros-list');
+  list.replaceChildren();
+  const q = (el('macros-search').value || '').trim().toLowerCase();
+  const filtered = cachedPanelReplies.filter((r) => {
+    if (!q) return true;
+    return (
+      (r.scenario || '').toLowerCase().includes(q) ||
+      (r.reply || '').toLowerCase().includes(q) ||
+      (r.category || '').toLowerCase().includes(q)
+    );
+  });
+
+  if (filtered.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent =
+      cachedPanelReplies.length === 0
+        ? 'No panel quick replies captured yet. Click Sync Panel above or click the ⚡ thunder icon in your support panel once.'
+        : 'No synced macros match your search.';
+    list.appendChild(p);
+    return;
+  }
+
+  filtered.forEach((r) => {
+    const card = document.createElement('section');
+    card.className = 'card';
+    const title = document.createElement('strong');
+    title.textContent = r.scenario || 'Untitled macro';
+    const meta = document.createElement('p');
+    meta.className = 'muted';
+    meta.textContent = r.category || 'Support Panel Macro';
+    const body = document.createElement('div');
+    body.className = 'reply-box';
+    body.textContent = r.reply || '';
+    const actions = document.createElement('div');
+    actions.className = 'btn-row';
+    actions.append(
+      makeButton('Insert into Chat', 'btn-primary', (b) => insertIntoChat(r.reply || '', b)),
+      makeButton('Copy', 'btn-subtle', (b) => copyText(r.reply || '', b))
+    );
+    card.append(title, meta, body, actions);
+    list.appendChild(card);
+  });
 }
 
 async function renderNotesList() {
@@ -952,10 +1972,41 @@ async function renderNotesList() {
 }
 
 el('tab-assist').addEventListener('click', () => switchTab('assist'));
+el('tab-macros').addEventListener('click', () => switchTab('macros'));
+el('tab-export').addEventListener('click', () => switchTab('export'));
 el('tab-notes').addEventListener('click', () => switchTab('notes'));
 el('tab-settings').addEventListener('click', () => switchTab('settings'));
 el('btn-refresh').addEventListener('click', () => readTicketFromPage());
 el('btn-advise').addEventListener('click', () => runAssist());
+el('btn-sync-macros').addEventListener('click', () => syncPanelMacros());
+el('macros-search').addEventListener('input', () => renderMacrosList());
+el('btn-export-tickets').addEventListener('click', () => runBulkTicketExport());
+el('btn-stop-export').addEventListener('click', () => {
+  exportCancelled = true;
+});
+
+el('btn-export-macros').addEventListener('click', () => {
+  if (cachedPanelReplies.length === 0) {
+    el('macros-status').textContent = 'No captured macros to export yet. Click Sync Panel or ⚡ first.';
+    return;
+  }
+  downloadJsonFile('vaultdesk-panel-quick-replies.json', {
+    exportedAt: new Date().toISOString(),
+    count: cachedPanelReplies.length,
+    replies: cachedPanelReplies,
+  });
+  el('macros-status').textContent =
+    'Exported ' + cachedPanelReplies.length + ' quick replies. Import into VaultDesk Quick Replies tab or share with your team.';
+});
+
+el('btn-copy-macros').addEventListener('click', (e) => {
+  if (cachedPanelReplies.length === 0) {
+    el('macros-status').textContent = 'No captured macros to copy yet.';
+    return;
+  }
+  const payload = JSON.stringify({ count: cachedPanelReplies.length, replies: cachedPanelReplies }, null, 2);
+  copyText(payload, e.currentTarget);
+});
 
 el('btn-save-note').addEventListener('click', async () => {
   const topic = el('note-topic').value.trim();
@@ -998,79 +2049,387 @@ el('btn-test-conn').addEventListener('click', async () => {
   el('settings-status').textContent = 'Testing connection...';
   const res = await chrome.runtime.sendMessage({ type: 'VAULTDESK_HEALTH', serverUrl: url });
   el('settings-status').textContent =
-    res && res.ok ? 'Connected to VaultDesk (' + res.base + ')' : 'Connection failed: ' + ((res && res.error) || 'unreachable');
+    res && res.ok
+      ? 'Connected to VaultDesk (' + res.base + (res.via ? ' via ' + res.via : '') + ')'
+      : 'Connection failed: ' + ((res && res.error) || 'unreachable');
+});
+
+el('btn-open-vd').addEventListener('click', () => {
+  const url = el('input-server-url').value.trim() || DEFAULT_SERVER_URL;
+  chrome.runtime.sendMessage({ type: 'OPEN_VAULTDESK_TAB', serverUrl: url });
+});
+
+const SHELL_VERSION = '2.0.0';
+const BRIDGE_CHANNEL = 'VAULTDESK_EXT_BRIDGE';
+const BUILTIN_PANEL_DOMAINS = ${JSON.stringify(panelDomains)};
+let liveModeActive = false;
+let liveTargetOrigin = '';
+let liveHandshakeTimer = null;
+
+function postToLiveFrame(payload) {
+  const frame = el('live-panel-frame');
+  if (!frame || !frame.contentWindow || !liveTargetOrigin) return;
+  frame.contentWindow.postMessage(
+    Object.assign({ channel: BRIDGE_CHANNEL }, payload),
+    liveTargetOrigin
+  );
+}
+
+async function getAllPanelDomains() {
+  const stored = await chrome.storage.local.get(['extraPanelDomains']);
+  const extras = Array.isArray(stored.extraPanelDomains) ? stored.extraPanelDomains : [];
+  return Array.from(new Set(BUILTIN_PANEL_DOMAINS.concat(extras)));
+}
+
+async function registerDynamicPanelDomain(rawDomain) {
+  const domain = String(rawDomain || '')
+    .trim()
+    .replace(/^https?:\\/\\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .toLowerCase();
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(domain)) {
+    return { ok: false, error: 'Invalid domain name.' };
+  }
+  const origins = ['https://' + domain + '/*', 'https://*.' + domain + '/*'];
+  const granted = await chrome.permissions.request({ origins });
+  if (!granted) {
+    return { ok: false, error: 'Browser permission was not granted for ' + domain + '.' };
+  }
+  const scriptBaseId = 'vd-dyn-' + domain.replace(/[^a-z0-9]/g, '-');
+  try {
+    await chrome.scripting.unregisterContentScripts({
+      ids: [scriptBaseId + '-main', scriptBaseId + '-iso'],
+    });
+  } catch {
+    // not previously registered
+  }
+  await chrome.scripting.registerContentScripts([
+    {
+      id: scriptBaseId + '-main',
+      matches: origins,
+      js: ['page-hook.js'],
+      runAt: 'document_start',
+      world: 'MAIN',
+      persistAcrossSessions: true,
+    },
+    {
+      id: scriptBaseId + '-iso',
+      matches: origins,
+      js: ['content.js'],
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    },
+  ]);
+  const allDomains = await getAllPanelDomains();
+  if (!allDomains.includes(domain)) allDomains.push(domain);
+  const extras = allDomains.filter((d) => !BUILTIN_PANEL_DOMAINS.includes(d));
+  await chrome.storage.local.set({ extraPanelDomains: extras });
+  return { ok: true, panelDomains: allDomains };
+}
+
+async function handleLiveBridgeRequest(action, payload) {
+  if (action === 'READ_TICKET') {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id) return { ok: false, error: 'No active support panel tab.' };
+    try {
+      return await chrome.tabs.sendMessage(tab.id, {
+        type: 'GET_ACTIVE_TICKET',
+        ticketId: payload && payload.ticketId ? String(payload.ticketId) : undefined,
+      });
+    } catch {
+      return { ok: false, error: 'Switch to your cheatvault.net or skynox.pro support tab first.' };
+    }
+  }
+
+  if (action === 'SYNC_MACROS') {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id) return { ok: false, error: 'Switch to your support tab first.' };
+    try {
+      return await chrome.tabs.sendMessage(tab.id, {
+        type: 'SYNC_PANEL_REPLIES',
+        endpoints: payload && Array.isArray(payload.endpoints) ? payload.endpoints : undefined,
+      });
+    } catch {
+      return { ok: false, error: 'Open your support panel tab and click Sync Panel or the ⚡ icon once.' };
+    }
+  }
+
+  if (action === 'GET_STORED_MACROS') {
+    const stored = await chrome.storage.local.get(['panelQuickReplies']);
+    return { ok: true, items: Array.isArray(stored.panelQuickReplies) ? stored.panelQuickReplies : [] };
+  }
+
+  if (action === 'INSERT_REPLY') {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id) return { ok: false, error: 'No active support tab.' };
+    try {
+      return await chrome.tabs.sendMessage(tab.id, {
+        type: 'INSERT_REPLY',
+        text: payload && typeof payload.text === 'string' ? payload.text : '',
+      });
+    } catch {
+      return { ok: false, error: 'Open a support ticket tab before inserting a reply.' };
+    }
+  }
+
+  if (action === 'GET_LATEST_TICKET_ID') {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id) return { ok: false, error: 'Switch to your support tab first.' };
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, { type: 'GET_LATEST_TICKET_ID' });
+      return { ok: Boolean(res && res.ok), latestId: res && res.ticketId ? res.ticketId : null };
+    } catch {
+      return { ok: false, error: 'Switch to your support panel tab first.' };
+    }
+  }
+
+  if (action === 'EXPORT_SINGLE_TICKET') {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id) return { ok: false, matched: false };
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, {
+        type: 'EXPORT_SINGLE_TICKET',
+        ticketId: payload && payload.ticketId,
+        options: {
+          onlyStaffResponse: Boolean(payload && payload.onlyStaffResponse),
+          closedOnly: Boolean(payload && payload.closedOnly),
+          includeNotes: Boolean(payload && payload.includeNotes),
+        },
+      });
+      return {
+        ok: Boolean(res && res.ok),
+        matched: Boolean(res && res.ok && !res.skipped && res.record),
+        record: res && res.record ? res.record : null,
+      };
+    } catch {
+      return { ok: false, matched: false };
+    }
+  }
+
+  if (action === 'GET_LOCAL_NOTES') {
+    const stored = await chrome.storage.local.get(['shiftNotes']);
+    return { ok: true, notes: Array.isArray(stored.shiftNotes) ? stored.shiftNotes : [] };
+  }
+
+  if (action === 'SAVE_LOCAL_NOTES') {
+    const notes = payload && Array.isArray(payload.notes) ? payload.notes.slice(0, 40) : [];
+    await chrome.storage.local.set({ shiftNotes: notes });
+    return { ok: true };
+  }
+
+  if (action === 'SET_PREFS') {
+    const updates = {};
+    if (payload && typeof payload.autoAdvise === 'boolean') updates.autoAdvise = payload.autoAdvise;
+    if (payload && typeof payload.vaultDeskUrl === 'string') {
+      const cleaned = payload.vaultDeskUrl.trim().replace(/\\/+$/, '');
+      if (/^https:\\/\\/.+|^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?/.test(cleaned)) {
+        updates.vaultDeskUrl = cleaned;
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      await chrome.storage.local.set(updates);
+    }
+    return { ok: true };
+  }
+
+  if (action === 'ADD_EXTRA_DOMAIN') {
+    return registerDynamicPanelDomain(payload && payload.domain);
+  }
+
+  if (action === 'OPEN_FULL_VAULTDESK') {
+    const stored = await chrome.storage.local.get(['vaultDeskUrl']);
+    const url = (stored.vaultDeskUrl || DEFAULT_SERVER_URL).replace(/\\/+$/, '');
+    await chrome.runtime.sendMessage({ type: 'OPEN_VAULTDESK_TAB', serverUrl: url });
+    return { ok: true };
+  }
+
+  return { ok: false, error: 'Unsupported bridge action.' };
+}
+
+window.addEventListener('message', async (event) => {
+  const frame = el('live-panel-frame');
+  if (!frame || event.source !== frame.contentWindow) return;
+  if (!liveTargetOrigin || event.origin !== liveTargetOrigin) return;
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object' || msg.channel !== BRIDGE_CHANNEL) return;
+
+  if (msg.type === 'BRIDGE_ACK') {
+    liveModeActive = true;
+    if (liveHandshakeTimer) {
+      clearTimeout(liveHandshakeTimer);
+      liveHandshakeTimer = null;
+    }
+    el('live-shell-wrap').classList.remove('hidden');
+    el('local-fallback-shell').classList.add('hidden');
+    return;
+  }
+
+  if (msg.type === 'BRIDGE_REQUEST' && typeof msg.requestId === 'string') {
+    try {
+      const result = await handleLiveBridgeRequest(msg.action, msg.payload || {});
+      postToLiveFrame({
+        type: 'BRIDGE_RESPONSE',
+        requestId: msg.requestId,
+        result,
+      });
+    } catch (err) {
+      postToLiveFrame({
+        type: 'BRIDGE_RESPONSE',
+        requestId: msg.requestId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+});
+
+async function startLiveSidePanel() {
+  const stored = await chrome.storage.local.get(['vaultDeskUrl', 'autoAdvise']);
+  const baseUrl = (stored.vaultDeskUrl || DEFAULT_SERVER_URL).trim().replace(/\\/+$/, '');
+  const frame = el('live-panel-frame');
+  if (!frame) return;
+
+  try {
+    liveTargetOrigin = new URL(baseUrl).origin;
+  } catch {
+    el('live-mode-text').textContent = 'Local fallback mode (check VaultDesk URL in Settings).';
+    return;
+  }
+
+  liveModeActive = false;
+  el('live-mode-text').textContent = 'Connecting to live auto-updating UI...';
+  const panelDomainsList = await getAllPanelDomains();
+
+  frame.onload = () => {
+    postToLiveFrame({
+      type: 'BRIDGE_INIT',
+      shellVersion: SHELL_VERSION,
+      serverUrl: baseUrl,
+      autoAdvise: Boolean(stored.autoAdvise),
+      panelDomains: panelDomainsList,
+    });
+  };
+
+  if (liveHandshakeTimer) clearTimeout(liveHandshakeTimer);
+  liveHandshakeTimer = setTimeout(() => {
+    if (!liveModeActive) {
+      el('live-shell-wrap').classList.add('hidden');
+      el('local-fallback-shell').classList.remove('hidden');
+      el('live-mode-text').textContent =
+        'Using local fallback (publish VaultDesk to Cloud Run for instant live auto-updates).';
+    }
+  }, 4000);
+
+  frame.src = baseUrl + '/?mode=extension-panel&shell=' + encodeURIComponent(SHELL_VERSION);
+}
+
+el('btn-retry-live').addEventListener('click', () => {
+  startLiveSidePanel();
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === 'PANEL_TICKET_PUSH' && msg.ticketId) {
+    if (liveModeActive) {
+      postToLiveFrame({ type: 'ACTIVE_TICKET_CHANGED', ticketId: String(msg.ticketId) });
+      return;
+    }
     readTicketFromPage(msg.ticketId).then(() => {
       if (el('chk-auto').checked) {
         runAssist(msg.ticketId);
       }
     });
   }
+  if (msg && msg.type === 'PANEL_REPLIES_PUSH') {
+    if (liveModeActive) {
+      postToLiveFrame({ type: 'PANEL_MACROS_UPDATED' });
+      return;
+    }
+    refreshMacrosState().then(() => {
+      if (!el('view-macros').classList.contains('hidden')) {
+        renderMacrosList();
+      }
+    });
+  }
 });
 
 (async () => {
-  const stored = await chrome.storage.local.get(['vaultDeskUrl']);
+  const stored = await chrome.storage.local.get(['vaultDeskUrl', 'autoAdvise']);
   el('input-server-url').value = stored.vaultDeskUrl || DEFAULT_SERVER_URL;
+  if (typeof stored.autoAdvise === 'boolean') {
+    el('chk-auto').checked = stored.autoAdvise;
+  }
+  await startLiveSidePanel();
+  await refreshMacrosState();
   await readTicketFromPage();
 })();
 `;
 
-  const readmeTxt = `VaultDesk Agent Copilot — Chrome Extension (Manifest V3)
-=======================================================
+  const readmeTxt = `VaultDesk Agent Copilot v2.0 — Auto-Updating Chrome Extension (Manifest V3)
+===========================================================================
 
-Configured Support Panel Domain : https://${panelDomain}
+Configured Support Panel Domains: ${panelDomains.map((d) => `https://${d}`).join(', ')}
 Configured VaultDesk Server URL : ${vaultDeskOrigin}
 
-HOW TO INSTALL (LOAD UNPACKED)
+WHY YOU ONLY INSTALL v2.0 ONCE
+- Live Auto-Updating UI : The Side Panel loads its UI directly from VaultDesk (/?mode=extension-panel), so every new UI button, filter, tab, playbook, and macro improvement updates AUTOMATICALLY without re-downloading or reloading!
+- Add New Domains In-App: Need to add a 3rd support domain later? Add it inside Settings -> Active Support Panel Domains (Chrome prompts once and registers it automatically).
+- Automatic Fallback    : If the live frame cannot connect (for example, offline or preview sign-in), it seamlessly falls back to the built-in local Side Panel with tab-relay support.
+- Dual Panel Built-In   : Ready out-of-the-box for both cheatvault.net/support and skynox.pro/support.
+
+HOW TO INSTALL (ONE-TIME SETUP)
 1. Unzip this folder somewhere permanent (e.g., Documents/vaultdesk-copilot).
 2. Open Chrome and navigate to: chrome://extensions
 3. Enable "Developer mode" (top-right toggle).
-4. Click "Load unpacked" and select the unzipped folder.
-5. Open your support panel (${panelDomain}), click any ticket, then click the VaultDesk Copilot icon in Chrome's toolbar to dock the Side Panel!
+4. Click "Load unpacked" and select the unzipped folder (or click Reload once if replacing v1.x).
+5. Open cheatvault.net/support or skynox.pro/support, click any ticket, and open VaultDesk Copilot!
+   Tip: Publish VaultDesk to Cloud Run and put that published URL in VaultDesk Server URL for instant zero-tab auto-updating Live Mode.
 
 PRIVACY & SECURITY GUARANTEES
 - Your Gemini API key stays strictly on the VaultDesk server — never inside the extension.
-- Before sending a ticket to VaultDesk, content.js strips raw HTML tags/system noise, drops invoices/orders/user profiles, and locally scrubs emails, IPs, hyphenated/hex license keys, NFA keys, and labeled or standalone RustDesk/AnyDesk IDs.
+- Strict origin verification on every message between the extension shell and the hosted VaultDesk panel.
+- Before sending or exporting tickets, content.js strips raw HTML tags/system noise, drops invoices/orders/user profiles, and locally scrubs emails, IPs, hyphenated/hex license keys, NFA keys, and labeled or standalone RustDesk/AnyDesk IDs.
 - "Insert into Chat" fills the reply box for your review and NEVER auto-sends messages.
 `;
 
   return [
     {
       path: 'manifest.json',
-      description: 'Manifest V3 configuration with Chrome Side Panel and domain-scoped permissions',
+      description: 'Manifest V3 permanent shell (v2.0.0) with cheatvault.net + skynox.pro permissions and optional_host_permissions for adding future domains without reinstalling',
       content: manifestJson,
     },
     {
       path: 'background.js',
-      description: 'Service worker that opens the Side Panel and proxies /api/assist calls cleanly',
+      description: 'Service worker with direct fetch + automatic same-origin VaultDesk tab relay (fixes preview Failed to fetch)',
       content: backgroundJs,
     },
     {
+      path: 'page-hook.js',
+      description: 'Read-only MAIN-world observer that passively captures the panel ⚡ thunder-icon quick replies JSON when opened',
+      content: pageHookJs,
+    },
+    {
       path: 'content.js',
-      description: 'Detects open ticket #, redacts PII locally, and inserts replies into the panel composer',
+      description: 'Detects active ticket #, syncs /api/tickets/canned, bulk-exports redacted tickets, redacts PII locally, and inserts replies',
       content: contentJs,
     },
     {
       path: 'sidepanel.html',
-      description: 'Docked Side Panel layout (Assist, Notes, and Server Settings tabs)',
+      description: 'Docked Side Panel layout (Assist, Macros, Export, Notes, and Server Settings tabs)',
       content: sidepanelHtml,
     },
     {
       path: 'sidepanel.css',
-      description: 'High-contrast dark Side Panel theme tailored to sit beside the support inbox',
+      description: 'High-contrast dark Side Panel theme with Ticket Closure Check highlights, Macros browser, and Export progress bar',
       content: sidepanelCss,
     },
     {
       path: 'sidepanel.js',
-      description: 'Safe DOM-builder UI logic (zero innerHTML) with 1-click Insert, Copy, and /add-note',
+      description: 'Safe DOM-builder UI logic (zero innerHTML) with Assist, ⚡ Macros, Bulk Ticket Export, and /add-note',
       content: sidepanelJs,
     },
     {
       path: 'README.txt',
-      description: 'Quick Load Unpacked installation & privacy overview',
+      description: 'All-in-one v1.3 setup, ⚡ Quick Replies, Bulk Ticket Capture, and privacy overview',
       content: readmeTxt,
     },
   ];

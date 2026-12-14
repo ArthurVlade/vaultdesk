@@ -11,7 +11,11 @@ import {
   TROUBLESHOOTING_PROCEDURES,
   VENDOR_ESCALATIONS,
 } from '../data/internalSupportGuide';
-import { SHIFT_PLAYBOOK_CORPUS_COUNT, SHIFT_PLAYBOOKS } from '../data/shiftPlaybooks';
+import {
+  SHIFT_PLAYBOOK_CATEGORIES,
+  SHIFT_PLAYBOOK_CORPUS_COUNT,
+  SHIFT_PLAYBOOKS,
+} from '../data/shiftPlaybooks';
 import { isSafeHttpUrl } from '../utils/validation';
 import { CopyButton } from './CopyButton';
 
@@ -20,22 +24,26 @@ type GuideSectionTab = 'all' | 'playbooks' | 'tools' | 'intake' | 'troubleshooti
 export function SupportGuideView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<GuideSectionTab>('all');
+  const [playbookCategory, setPlaybookCategory] = useState<string>('All');
 
   const q = searchQuery.trim().toLowerCase();
 
   const filteredPlaybooks = useMemo(
     () =>
       SHIFT_PLAYBOOKS.filter((pb) => {
+        if (playbookCategory !== 'All' && pb.category !== playbookCategory) return false;
         if (!q) return true;
         return (
           pb.title.toLowerCase().includes(q) ||
           pb.category.toLowerCase().includes(q) ||
+          (pb.product?.toLowerCase().includes(q) ?? false) ||
+          (pb.game?.toLowerCase().includes(q) ?? false) ||
           pb.summary.toLowerCase().includes(q) ||
           pb.steps.some((s) => s.toLowerCase().includes(q)) ||
           (pb.commands?.some((c) => c.toLowerCase().includes(q)) ?? false)
         );
       }),
-    [q]
+    [q, playbookCategory]
   );
 
   const filteredTools = useMemo(
@@ -165,8 +173,8 @@ export function SupportGuideView() {
           </div>
         </div>
 
-        {/* Verified Shift Playbooks (Distilled from 288 Real Tickets) */}
-        {showPlaybooks && filteredPlaybooks.length > 0 && (
+        {/* Verified Shift Playbooks (Distilled from 295 Real Tickets) */}
+        {showPlaybooks && (
           <section className="space-y-4" aria-labelledby="sec-playbooks-heading" data-testid="shift-playbooks-section">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2
@@ -176,10 +184,39 @@ export function SupportGuideView() {
                 Shift Playbooks (Learned from {SHIFT_PLAYBOOK_CORPUS_COUNT} Real Tickets)
               </h2>
               <span className="text-xs font-mono tabular-nums text-sky-700 dark:text-sky-400">
-                {filteredPlaybooks.length} playbooks · Active in AI
+                {filteredPlaybooks.length} of {SHIFT_PLAYBOOKS.length} playbooks · Active in AI
               </span>
             </div>
 
+            {/* Clean Category Filter Bar for Shift Playbooks */}
+            <div
+              role="tablist"
+              aria-label="Filter shift playbooks by topic"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {(['All', ...SHIFT_PLAYBOOK_CATEGORIES] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={playbookCategory === cat}
+                  onClick={() => setPlaybookCategory(cat)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    playbookCategory === cat
+                      ? 'bg-slate-900 text-white dark:bg-sky-600'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {filteredPlaybooks.length === 0 ? (
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 text-sm text-slate-500">
+                No playbooks match &ldquo;{searchQuery}&rdquo; in {playbookCategory}.
+              </div>
+            ) : (
             <div className="space-y-4">
               {filteredPlaybooks.map((pb) => (
                 <article
@@ -189,7 +226,7 @@ export function SupportGuideView() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-0.5">
                       <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
-                        {pb.category}
+                        {[pb.category, pb.game, pb.product].filter(Boolean).join(' · ')}
                       </p>
                       <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 font-display">
                         {pb.title}
@@ -243,6 +280,7 @@ export function SupportGuideView() {
                 </article>
               ))}
             </div>
+            )}
           </section>
         )}
 

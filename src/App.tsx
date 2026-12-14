@@ -45,6 +45,7 @@ import {
   updateFirestoreLiveNote,
 } from './services/firebase';
 import { generateSafeDocId } from './utils/validation';
+import { parsePanelQuickRepliesImport } from './utils/knowledgeEngine';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LiveAssistView } from './components/LiveAssistView';
 import { LiveNotesView } from './components/LiveNotesView';
@@ -52,6 +53,7 @@ import { QuickRepliesView } from './components/QuickRepliesView';
 import { SupportGuideView } from './components/SupportGuideView';
 import { WebsiteDocsView } from './components/WebsiteDocsView';
 import { ExtensionView } from './components/ExtensionView';
+import { ExtensionLivePanel } from './components/ExtensionLivePanel';
 import { NoteModal } from './components/NoteModal';
 import { QuickReplyModal } from './components/QuickReplyModal';
 
@@ -337,6 +339,45 @@ function VaultDeskWorkspace() {
       return;
     }
     setLocalCustomReplies((prev) => prev.filter((r) => r.id !== reply.id));
+  };
+
+  const handleImportQuickReplies = async (rawJson: string) => {
+    const parsed = parsePanelQuickRepliesImport(rawJson);
+    if (!parsed.ok) {
+      return { ok: false, importedCount: 0, skippedCount: 0, error: parsed.error };
+    }
+    const existingScenarios = new Set(allQuickReplies.map((r) => r.scenario.trim().toLowerCase()));
+    const fresh = parsed.replies.filter((r) => !existingScenarios.has(r.scenario.trim().toLowerCase()));
+    const skippedCount = parsed.replies.length - fresh.length;
+
+    if (fresh.length === 0) {
+      return {
+        ok: true,
+        importedCount: 0,
+        skippedCount,
+      };
+    }
+
+    if (isCloudSynced && firebaseUser) {
+      for (const item of fresh) {
+        await createFirestoreQuickReply({
+          ...item,
+          ownerId: firebaseUser.uid,
+        });
+      }
+    } else {
+      const created: QuickReply[] = fresh.map((item) => ({
+        id: generateSafeDocId('qr'),
+        ...item,
+        source: 'Imported from Support Panel (⚡ Quick Replies)',
+        ownerId: 'local-session',
+        visibility: 'team',
+        isBuiltIn: false,
+      }));
+      setLocalCustomReplies((prev) => [...created, ...prev]);
+    }
+
+    return { ok: true, importedCount: fresh.length, skippedCount };
   };
 
   // Core Live Chat Assist & `/add-note` workflow
@@ -688,6 +729,7 @@ function VaultDeskWorkspace() {
               isAdmin={agentProfile?.role === 'admin'}
               onOpenAddModal={() => setReplyModalOpen(true)}
               onDeleteCustomReply={handleDeleteCustomReply}
+              onImportQuickReplies={handleImportQuickReplies}
             />
           )}
 
@@ -735,10 +777,17 @@ function VaultDeskWorkspace() {
   );
 }
 
+function isExtensionLivePanelMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('mode') === 'extension-panel' || window.location.pathname === '/extension-panel';
+}
+
 export default function App() {
+  const isLiveExtensionPanel = isExtensionLivePanelMode();
   return (
     <ErrorBoundary>
-      <VaultDeskWorkspace />
+      {isLiveExtensionPanel ? <ExtensionLivePanel /> : <VaultDeskWorkspace />}
     </ErrorBoundary>
   );
 }

@@ -63,6 +63,8 @@ export interface TroubleshootingProcedure {
 export interface ShiftPlaybookEntry {
   id: string;
   category: string;
+  product?: string;
+  game?: string;
   title: string;
   source: string;
   summary: string;
@@ -101,6 +103,18 @@ export interface CrawledGuideEntry {
   lastmod?: string;
 }
 
+export interface CrawledGuideLink {
+  label: string;
+  href: string;
+}
+
+export interface CrawledGuideBlock {
+  type: 'paragraph' | 'ordered_list' | 'unordered_list' | 'code' | 'callout';
+  text?: string;
+  items?: string[];
+  tone?: 'info' | 'warning' | 'danger' | 'tip';
+}
+
 export interface CrawledGuidePage {
   url: string;
   title: string;
@@ -112,6 +126,8 @@ export interface CrawledGuidePage {
     paragraphs: string[];
     listItems: string[];
     codeBlocks: string[];
+    blocks?: CrawledGuideBlock[];
+    links?: CrawledGuideLink[];
   }[];
   plainText: string;
   fetchedAt: string;
@@ -131,6 +147,11 @@ export interface StructuredAssistResponse {
     source: string;
     needsVerify?: boolean;
   }[];
+  closureCheck?: {
+    canAskToClose: boolean;
+    reason: string;
+    suggestedClosureReply: string;
+  };
   conflictFlag?: {
     hasConflict: boolean;
     summary?: string;
