@@ -137,8 +137,28 @@ test('matchQuickReplies matches newly baked-in Support Panel (/api/tickets/canne
     matchQuickReplies('When i use the spoofer and i use the cheat it says hwid miss match', BUILT_IN_QUICK_REPLIES)[0]?.id,
     'qr-panel-hwid-mismatch-reset'
   );
+  assert.equal(
+    matchQuickReplies('Star Temp Spoofer cleaner failed with code CLN-01', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-cln01-cleaner'
+  );
+  assert.equal(
+    matchQuickReplies('Loader says FACEIT AC is running but I do not have it installed', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-faceit-ac-false-positive'
+  );
+  assert.equal(
+    matchQuickReplies('Failed to remove LocalAppData Steam directory: Access is denied (os error 5)', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-nfa-os-error-5'
+  );
+  assert.equal(
+    matchQuickReplies('How long does it take to get my $1 for the review on Trustpilot?', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-review-reward-claim'
+  );
+  assert.equal(
+    matchQuickReplies('How do I turn on my Windows Defender again?', BUILT_IN_QUICK_REPLIES)[0]?.id,
+    'qr-panel-reenable-defender'
+  );
 
-  // Verify queryContext prunes unrelated playbooks & replies for fast latency while keeping HWID guidance
+  // Verify queryContext prunes unrelated playbooks & replies for fast latency while keeping HWID & CLN-01 guidance
   const focusedPrompt = buildHelpdeskSystemInstruction({
     activeNotes: INITIAL_LOCAL_SHIFT_NOTES,
     quickReplies: BUILT_IN_QUICK_REPLIES,
@@ -148,6 +168,16 @@ test('matchQuickReplies matches newly baked-in Support Panel (/api/tickets/canne
   });
   assert.ok(focusedPrompt.length < 36000, `Expected pruned prompt < 36000 chars, got ${focusedPrompt.length}`);
   assert.ok(focusedPrompt.includes('HWID Mismatch, HWID Reset & Missing Order Verification'));
+
+  const clnPrompt = buildHelpdeskSystemInstruction({
+    activeNotes: INITIAL_LOCAL_SHIFT_NOTES,
+    quickReplies: BUILT_IN_QUICK_REPLIES,
+    crawledPages: [],
+    todayIso: '2026-12-19',
+    queryContext: 'Star Temp Spoofer cleaner CLN-01 clean system trace failed',
+  });
+  assert.ok(clnPrompt.length < 36000, `Expected pruned CLN-01 prompt < 36000 chars, got ${clnPrompt.length}`);
+  assert.ok(clnPrompt.includes('Cleaner CLN-01 Error'));
 });
 
 test('scoreGuideUrls selects matching game and product documentation pages', () => {

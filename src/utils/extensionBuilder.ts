@@ -171,7 +171,7 @@ export function generateExtensionFiles(config: ExtensionConfig): GeneratedExtens
     {
       manifest_version: 3,
       name: 'VaultDesk Agent Copilot',
-      version: '2.0.0',
+      version: '2.0.1',
       description:
         'Auto-updating VaultDesk Copilot for CheatVault & Skynox support panels: loads live UI directly from VaultDesk (zero manual UI updates), supports adding new domains in-panel, captures thunder-icon quick replies, and bulk-exports redacted tickets.',
       permissions: ['sidePanel', 'activeTab', 'storage', 'scripting', 'tabs'],
@@ -432,6 +432,48 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   }
 
+  function looksLikeTicketMessage(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    if ('status' in item && 'topic' in item) return false;
+    const bodyVal = item.message ?? item.content ?? item.text ?? item.body ?? item.msg ?? item.html;
+    return typeof bodyVal === 'string' && bodyVal.trim().length > 0;
+  }
+
+  function hasTicketMessagesArray(node, depth) {
+    if (!node || depth > 3) return false;
+    if (Array.isArray(node)) {
+      return node.length > 0 && node.some(looksLikeTicketMessage);
+    }
+    if (typeof node === 'object') {
+      const keys = Object.keys(node);
+      for (let i = 0; i < keys.length; i++) {
+        if (hasTicketMessagesArray(node[keys[i]], depth + 1)) return true;
+      }
+    }
+    return false;
+  }
+
+  function emitIfTicketMessagesEndpoint(payload, endpoint) {
+    try {
+      if (!endpoint || !/\\/api\\/tickets\\/\\d+/i.test(endpoint)) return;
+      if (/\\/notes\\b/i.test(endpoint)) return;
+      if (!hasTicketMessagesArray(payload, 0)) return;
+      const parsed = new URL(endpoint, window.location.origin);
+      const templatePath = parsed.pathname.replace(/(\\/api\\/tickets\\/)\\d+/i, '$1{id}');
+      const template = templatePath + parsed.search;
+      window.postMessage(
+        {
+          source: 'VAULTDESK_PAGE_HOOK',
+          type: 'TICKET_MESSAGES_ENDPOINT_OBSERVED',
+          template,
+        },
+        window.location.origin
+      );
+    } catch {
+      // Passive read-only observer
+    }
+  }
+
   // Passive read-only wrapper on window.fetch
   const originalFetch = window.fetch;
   if (typeof originalFetch === 'function') {
@@ -449,11 +491,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (!response || !response.ok) return;
             const ct = response.headers ? response.headers.get('content-type') || '' : '';
             if (!ct.includes('json')) return;
-            if (reqUrl && /\\/api\\/tickets\\/\\d+/i.test(reqUrl)) return;
+            const isTicketUrl = Boolean(reqUrl && /\\/api\\/tickets\\/\\d+/i.test(reqUrl));
             response
               .clone()
               .json()
-              .then((json) => emitIfQuickReplies(json, reqUrl))
+              .then((json) => {
+                if (isTicketUrl) {
+                  emitIfTicketMessagesEndpoint(json, reqUrl);
+                } else {
+                  emitIfQuickReplies(json, reqUrl);
+                }
+              })
               .catch(() => {});
           } catch {
             // ignore
@@ -477,10 +525,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (this.status < 200 || this.status >= 300) return;
         const ct = this.getResponseHeader('content-type') || '';
         if (!ct.includes('json')) return;
-        if (this.__vdUrl && /\\/api\\/tickets\\/\\d+/i.test(this.__vdUrl)) return;
         if (typeof this.responseText === 'string' && this.responseText.length > 10) {
           const json = JSON.parse(this.responseText);
-          emitIfQuickReplies(json, this.__vdUrl || '');
+          if (this.__vdUrl && /\\/api\\/tickets\\/\\d+/i.test(this.__vdUrl)) {
+            emitIfTicketMessagesEndpoint(json, this.__vdUrl);
+          } else {
+            emitIfQuickReplies(json, this.__vdUrl || '');
+          }
         }
       } catch {
         // ignore
@@ -496,6 +547,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   window.__vaultDeskContentLoaded = true;
 
   let lastNotifiedTicketId = null;
+  let observedMessagesUrlTemplate = '';
+  const MSG_TEMPLATE_STORAGE_KEY = 'vdMessagesTemplate_' + window.location.hostname;
+  chrome.storage.local
+    .get([MSG_TEMPLATE_STORAGE_KEY])
+    .then((s) => {
+      if (s && typeof s[MSG_TEMPLATE_STORAGE_KEY] === 'string' && s[MSG_TEMPLATE_STORAGE_KEY]) {
+        observedMessagesUrlTemplate = s[MSG_TEMPLATE_STORAGE_KEY];
+      }
+    })
+    .catch(() => {});
 
   function stripHtmlEntities(text) {
     return text
@@ -612,13 +673,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return normalized;
   }
 
-  // Receive passive quick reply captures from page-hook.js (MAIN world)
+  // Receive passive quick reply & ticket messages endpoint captures from page-hook.js (MAIN world)
   window.addEventListener('message', (event) => {
     if (event.source !== window || event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || data.source !== 'VAULTDESK_PAGE_HOOK' || data.type !== 'QUICK_REPLIES_CAPTURED') return;
-    if (Array.isArray(data.replies) && data.replies.length > 0) {
+    if (!data || data.source !== 'VAULTDESK_PAGE_HOOK') return;
+    if (data.type === 'QUICK_REPLIES_CAPTURED' && Array.isArray(data.replies) && data.replies.length > 0) {
       saveCapturedPanelReplies(data.replies, data.endpoint || 'panel-api').catch(() => {});
+      return;
+    }
+    if (data.type === 'TICKET_MESSAGES_ENDPOINT_OBSERVED' && typeof data.template === 'string' && data.template.includes('{id}')) {
+      observedMessagesUrlTemplate = data.template;
+      chrome.storage.local.set({ [MSG_TEMPLATE_STORAGE_KEY]: data.template }).catch(() => {});
     }
   });
 
@@ -782,6 +848,160 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
   }
 
+  function getRawMessageText(m) {
+    if (!m || typeof m !== 'object') return '';
+    const val = m.message ?? m.content ?? m.text ?? m.body ?? m.msg ?? m.html ?? '';
+    return typeof val === 'string' ? val : '';
+  }
+
+  function extractRawMessagesArray(node, depth) {
+    if (!node || depth > 3) return [];
+    if (Array.isArray(node)) {
+      const valid = node.filter((m) => {
+        if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
+        if ('status' in m && 'topic' in m) return false;
+        return getRawMessageText(m).trim().length > 0;
+      });
+      return valid.length > 0 ? valid : [];
+    }
+    if (typeof node === 'object') {
+      const preferredKeys = [
+        'messages',
+        'cv_ticket_messages',
+        'cv_messages',
+        'ticket_messages',
+        'chats',
+        'comments',
+        'replies',
+        'items',
+        'rows',
+        'data',
+      ];
+      for (let i = 0; i < preferredKeys.length; i++) {
+        const key = preferredKeys[i];
+        if (node[key]) {
+          const found = extractRawMessagesArray(node[key], depth + 1);
+          if (found.length > 0) return found;
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        if (preferredKeys.includes(key) || /note|order|invoice|balance|product|department/i.test(key)) {
+          continue;
+        }
+        const val = node[key];
+        if (Array.isArray(val) && val.length > 0) {
+          const found = extractRawMessagesArray(val, depth + 1);
+          if (found.length > 0) return found;
+        }
+      }
+    }
+    return [];
+  }
+
+  async function fetchTicketMessagesFallback(ticketId) {
+    const encId = encodeURIComponent(ticketId);
+    const candidates = [];
+    if (observedMessagesUrlTemplate && observedMessagesUrlTemplate.includes('{id}')) {
+      const observedUrl = observedMessagesUrlTemplate.replace('{id}', encId);
+      if (observedUrl !== '/api/tickets/' + encId) {
+        candidates.push({ template: observedMessagesUrlTemplate, url: observedUrl });
+      }
+    }
+    const defaults = [
+      '/api/tickets/{id}/messages?page=1&page_size=100',
+      '/api/tickets/{id}/messages?page=1&limit=100',
+      '/api/tickets/{id}/messages?page=1',
+      '/api/tickets/{id}/messages',
+      '/api/tickets/{id}/chat',
+      '/api/tickets/{id}/comments',
+    ];
+    for (let i = 0; i < defaults.length; i++) {
+      const tpl = defaults[i];
+      if (!candidates.some((c) => c.template === tpl)) {
+        candidates.push({ template: tpl, url: tpl.replace('{id}', encId) });
+      }
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      try {
+        const res = await fetch(c.url, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) continue;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('json')) continue;
+        const json = await res.json().catch(() => null);
+        const found = extractRawMessagesArray(json, 0);
+        if (found.length > 0) {
+          if (observedMessagesUrlTemplate !== c.template) {
+            observedMessagesUrlTemplate = c.template;
+            chrome.storage.local.set({ [MSG_TEMPLATE_STORAGE_KEY]: c.template }).catch(() => {});
+          }
+          return found;
+        }
+      } catch {
+        // try next candidate endpoint
+      }
+    }
+    return [];
+  }
+
+  function normalizeTicketMessages(rawMessages, customerUserId, maxChars) {
+    const out = [];
+    for (let i = 0; i < rawMessages.length; i++) {
+      const m = rawMessages[i];
+      const rawText = getRawMessageText(m);
+      if (!rawText) continue;
+      if (m.is_internal === true || m.internal === true || m.type === 'internal') continue;
+      const senderId =
+        m.sender_id != null
+          ? String(m.sender_id)
+          : m.user_id != null
+            ? String(m.user_id)
+            : m.author_id != null
+              ? String(m.author_id)
+              : '';
+      const roleStr = String(m.role || m.sender_role || m.sender_type || '').toLowerCase();
+      let isCustomer = false;
+      if (
+        m.is_staff === true ||
+        m.is_admin === true ||
+        m.is_agent === true ||
+        m.from_staff === true ||
+        roleStr === 'staff' ||
+        roleStr === 'agent' ||
+        roleStr === 'admin' ||
+        roleStr === 'support'
+      ) {
+        isCustomer = false;
+      } else if (
+        (customerUserId && senderId && senderId === customerUserId) ||
+        m.is_customer === true ||
+        roleStr === 'customer' ||
+        roleStr === 'user' ||
+        roleStr === 'client' ||
+        m.is_staff === false
+      ) {
+        isCustomer = true;
+      } else if (customerUserId && senderId && senderId !== customerUserId) {
+        isCustomer = false;
+      }
+      const cleanText = redactSensitiveText(rawText);
+      if (!cleanText || isSystemNoiseMessage(cleanText)) continue;
+      out.push({
+        role: isCustomer ? 'customer' : 'agent',
+        text: maxChars ? cleanText.slice(0, maxChars) : cleanText,
+        created_at: m.created_at || m.timestamp || m.sent_at || null,
+      });
+    }
+    return out;
+  }
+
   async function fetchRedactedTicket(ticketId) {
     const res = await fetch('/api/tickets/' + encodeURIComponent(ticketId), {
       method: 'GET',
@@ -794,18 +1014,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const json = await res.json();
     const payload = json && json.data ? json.data : json;
     const ticket = payload && payload.ticket ? payload.ticket : payload;
-    const rawMessages = Array.isArray(payload && payload.messages)
-      ? payload.messages
-      : Array.isArray(ticket && ticket.messages)
-        ? ticket.messages
-        : [];
 
     const customerUserId =
       ticket &&
       ticket.cv_users_cv_tickets_ticket_userTocv_users &&
       ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id != null
         ? String(ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id)
-        : null;
+        : ticket && ticket.ticket_user != null
+          ? String(ticket.ticket_user)
+          : ticket && ticket.user_id != null
+            ? String(ticket.user_id)
+            : null;
+
+    let rawMessages = extractRawMessagesArray(payload, 0);
+    if (rawMessages.length === 0 && ticket && ticket !== payload) {
+      rawMessages = extractRawMessagesArray(ticket, 0);
+    }
+    if (rawMessages.length === 0) {
+      rawMessages = await fetchTicketMessagesFallback(ticketId);
+    }
 
     const department =
       (ticket && ticket.cv_departments && ticket.cv_departments.title) ||
@@ -817,21 +1044,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       (ticket && ticket.product) ||
       '';
 
-    const messages = rawMessages
-      .filter((m) => m && typeof (m.message || m.content || m.text) === 'string')
-      .map((m) => {
-        const senderId = m.sender_id != null ? String(m.sender_id) : '';
-        const isCustomer =
-          (customerUserId && senderId === customerUserId) ||
-          m.role === 'customer' ||
-          m.role === 'user';
-        const rawText = m.message || m.content || m.text || '';
-        return {
-          role: isCustomer ? 'customer' : 'agent',
-          text: redactSensitiveText(rawText).slice(0, 700),
-        };
-      })
-      .filter((m) => m.text.length > 0 && !isSystemNoiseMessage(m.text))
+    const messages = normalizeTicketMessages(rawMessages, customerUserId, 700)
+      .map((m) => ({ role: m.role, text: m.text }))
       .slice(-14);
 
     if (messages.length === 0 && ticket && typeof ticket.description === 'string' && ticket.description.trim()) {
@@ -864,7 +1078,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       const json = await res.json().catch(() => null);
       const payload = json && json.data ? json.data : json;
-      const ticket = payload && payload.ticket ? payload.ticket : null;
+      const ticket =
+        payload && payload.ticket
+          ? payload.ticket
+          : payload && typeof payload === 'object' && ('ticket_id' in payload || 'id' in payload || 'topic' in payload)
+            ? payload
+            : null;
       if (!ticket || typeof ticket !== 'object') {
         return { ok: true, skipped: true };
       }
@@ -882,30 +1101,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         ticket.cv_users_cv_tickets_ticket_userTocv_users &&
         ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id != null
           ? String(ticket.cv_users_cv_tickets_ticket_userTocv_users.user_id)
-          : null;
+          : ticket.ticket_user != null
+            ? String(ticket.ticket_user)
+            : ticket.user_id != null
+              ? String(ticket.user_id)
+              : null;
 
-      const rawMessages = Array.isArray(payload.messages)
-        ? payload.messages
-        : Array.isArray(ticket.messages)
-          ? ticket.messages
-          : [];
+      let rawMessages = extractRawMessagesArray(payload, 0);
+      if (rawMessages.length === 0 && ticket !== payload) {
+        rawMessages = extractRawMessagesArray(ticket, 0);
+      }
+      if (rawMessages.length === 0) {
+        rawMessages = await fetchTicketMessagesFallback(ticketId);
+      }
 
-      const messages = rawMessages
-        .filter((m) => m && typeof (m.message || m.content || m.text) === 'string')
-        .map((m) => {
-          const senderId = m.sender_id != null ? String(m.sender_id) : '';
-          const isCustomer =
-            (customerUserId && senderId === customerUserId) ||
-            m.role === 'customer' ||
-            m.role === 'user';
-          const text = redactSensitiveText(m.message || m.content || m.text || '');
-          return {
-            role: isCustomer ? 'customer' : 'agent',
-            text,
-            created_at: m.created_at || m.timestamp || null,
-          };
-        })
-        .filter((m) => m.text.length > 0 && !isSystemNoiseMessage(m.text));
+      const messages = normalizeTicketMessages(rawMessages, customerUserId, 0);
+      if (messages.length === 0 && typeof ticket.description === 'string' && ticket.description.trim()) {
+        const descText = redactSensitiveText(ticket.description);
+        if (descText) {
+          messages.push({ role: 'customer', text: descText, created_at: ticket.created_at || null });
+        }
+      }
 
       let internalNotes = [];
       if (opts && opts.includeNotes) {
@@ -935,12 +1151,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         ok: true,
         skipped: false,
         record: {
-          ticket_id: Number(ticket.ticket_id || ticketId),
+          ticket_id: Number(ticket.ticket_id || ticket.id || ticketId),
           status: String(ticket.status || ''),
           closed: isClosed,
           has_staff_response: hasStaff,
-          department: String((ticket.cv_departments && ticket.cv_departments.title) || ''),
-          product: String((ticket.cv_products && (ticket.cv_products.title || ticket.cv_products.name)) || ''),
+          department: String((ticket.cv_departments && ticket.cv_departments.title) || ticket.department || ''),
+          product: String((ticket.cv_products && (ticket.cv_products.title || ticket.cv_products.name)) || ticket.product || ''),
           topic: redactSensitiveText(String(ticket.topic || '')),
           problem_type: String(ticket.problem_type || ''),
           created_at: ticket.created_at || null,
@@ -1098,7 +1314,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     <header class="topbar">
       <div class="brand">
         <span class="brand-name">VaultDesk</span>
-        <span class="brand-tag">v2.0</span>
+        <span class="brand-tag">v2.0.1</span>
       </div>
       <nav class="tabs" role="tablist">
         <button id="tab-assist" class="tab active" type="button">Assist</button>
@@ -1835,6 +2051,7 @@ async function runBulkTicketExport() {
     }
 
     const exported = [];
+    let totalMessages = 0;
     for (let i = 0; i < scanCount; i++) {
       if (exportCancelled) break;
       const currentId = startId - i;
@@ -1843,7 +2060,17 @@ async function runBulkTicketExport() {
       const pct = Math.round(((i + 1) / scanCount) * 100);
       el('export-progress-bar').style.width = pct + '%';
       statusEl.textContent =
-        'Scanning #' + currentId + ' (' + (i + 1) + '/' + scanCount + ') · ' + exported.length + ' exported...';
+        'Scanning #' +
+        currentId +
+        ' (' +
+        (i + 1) +
+        '/' +
+        scanCount +
+        ') · ' +
+        exported.length +
+        ' tickets · ' +
+        totalMessages +
+        ' msgs...';
 
       const res = await chrome.tabs
         .sendMessage(tab.id, {
@@ -1855,6 +2082,9 @@ async function runBulkTicketExport() {
 
       if (res && res.ok && !res.skipped && res.record) {
         exported.push(res.record);
+        if (Array.isArray(res.record.messages)) {
+          totalMessages += res.record.messages.length;
+        }
       }
 
       // Small polite delay to avoid rate limits
@@ -1872,6 +2102,7 @@ async function runBulkTicketExport() {
       startTicketId: startId,
       scannedCount: scanCount,
       exportedCount: exported.length,
+      totalMessages,
       tickets: exported,
     });
     statusEl.textContent =
@@ -1880,7 +2111,12 @@ async function runBulkTicketExport() {
       filename +
       ' (' +
       exported.length +
-      ' redacted tickets).';
+      ' tickets, ' +
+      totalMessages +
+      ' chat messages).' +
+      (totalMessages === 0
+        ? ' Tip: click one ticket in the panel first so VaultDesk learns its messages endpoint.'
+        : '');
   } catch (err) {
     statusEl.textContent =
       'Export error: ' + (err instanceof Error ? err.message : 'Make sure your support panel tab is active.');
@@ -2103,7 +2339,7 @@ el('btn-open-vd').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'OPEN_VAULTDESK_TAB', serverUrl: url });
 });
 
-const SHELL_VERSION = '2.0.0';
+const SHELL_VERSION = '2.0.1';
 const BRIDGE_CHANNEL = 'VAULTDESK_EXT_BRIDGE';
 const BUILTIN_PANEL_DOMAINS = ${JSON.stringify(panelDomains)};
 let liveModeActive = false;

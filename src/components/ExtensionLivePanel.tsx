@@ -20,7 +20,7 @@ import { isSafeHttpUrl } from '../utils/validation';
 
 const BRIDGE_CHANNEL = 'VAULTDESK_EXT_BRIDGE';
 const CHROME_EXT_ORIGIN_REGEX = /^chrome-extension:\/\/[a-z]{32}$/;
-const LIVE_UI_VERSION = '2026.12.14-live-1';
+const LIVE_UI_VERSION = '2026.12.19-live-2';
 
 type PanelTab = 'assist' | 'macros' | 'export' | 'notes' | 'settings';
 
@@ -503,6 +503,7 @@ export function ExtensionLivePanel() {
       }
 
       const exported: ExportedTicketRecord[] = [];
+      let totalMessages = 0;
       let scanned = 0;
 
       for (let i = 0; i < scanCount; i++) {
@@ -515,7 +516,7 @@ export function ExtensionLivePanel() {
           const pct = Math.round(((i + 1) / scanCount) * 100);
           setExportProgress(pct);
           setExportStatus(
-            `Scanning #${ticketId} (${i + 1}/${scanCount}) · matched ${exported.length} tickets...`
+            `Scanning #${ticketId} (${i + 1}/${scanCount}) · ${exported.length} tickets · ${totalMessages} msgs...`
           );
         }
 
@@ -527,7 +528,11 @@ export function ExtensionLivePanel() {
             includeNotes: exportIncludeNotes,
           });
           if (res.ok && res.matched && res.record) {
-            exported.push(res.record as ExportedTicketRecord);
+            const rec = res.record as ExportedTicketRecord;
+            exported.push(rec);
+            if (Array.isArray(rec.messages)) {
+              totalMessages += rec.messages.length;
+            }
           }
         } catch {
           // skip individual ticket failure cleanly
@@ -547,6 +552,7 @@ export function ExtensionLivePanel() {
         start_ticket_id: startId,
         scanned_count: scanned,
         exported_count: exported.length,
+        total_messages: totalMessages,
         redacted: true,
         tickets: exported,
       };
@@ -561,7 +567,11 @@ export function ExtensionLivePanel() {
       URL.revokeObjectURL(url);
 
       setExportStatus(
-        `${exportCancelRef.current ? 'Stopped early — saved' : 'Exported'} ${exported.length} redacted tickets (scanned ${scanned} from #${startId}).`
+        `${exportCancelRef.current ? 'Stopped early — saved' : 'Exported'} ${exported.length} tickets (${totalMessages} chat messages, scanned ${scanned} from #${startId}).${
+          totalMessages === 0
+            ? ' Tip: update extension shell to v2.0.1 and click one ticket in the panel first so chat messages are captured.'
+            : ''
+        }`
       );
     } catch (err) {
       setExportStatus(

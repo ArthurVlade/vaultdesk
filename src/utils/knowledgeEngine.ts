@@ -290,6 +290,11 @@ export function matchQuickReplies(
     { regex: /\b(c\+\+|vc\s*redist|redistributable)\b/i, scenarioKeyword: 'visual c++' },
     { regex: /\b(dg\s*readiness|dgreadiness)\b/i, scenarioKeyword: 'dg readiness' },
     { regex: /\b(basic\s*pc\s*prep|pc\s*preparation\s*video|first\s*time.*prep)\b/i, scenarioKeyword: 'basic pc preparation' },
+    { regex: /\b(cln[- ]?0?1|clean\s*system\s*trace|cleaner\s*could\s*not\s*finish|stuck\s*on\s*cleaner|cleaner.*not\s*work)\b/i, scenarioKeyword: 'cln-01' },
+    { regex: /\b(faceit\s*ac|faceit\s*anti\s*cheat|faceit.*running)\b/i, scenarioKeyword: 'faceit ac' },
+    { regex: /\b(os\s*error\s*5|localappdata.*steam|failed\s*to\s*remove\s*localappdata)\b/i, scenarioKeyword: 'os error 5' },
+    { regex: /\b(review.*\$?1|\$?1.*review|trustpilot.*\$?1|free\s*\$?2|giveaway.*balance|review\s*reward)\b/i, scenarioKeyword: 'review reward' },
+    { regex: /\b(turn\s*on.*defender|re-?enable.*defender|enable.*windows\s*defender)\b/i, scenarioKeyword: 'turn windows defender back on' },
   ];
 
   const scored = replies
@@ -335,8 +340,20 @@ export function matchShiftPlaybooks(
       const bodyLower = `${pb.summary} ${pb.steps.join(' ')}`.toLowerCase();
       let score = 0;
 
-      if (/\b(hwid|miss?\s*match|reset\s*hwid|spoofer.*first|cheat.*first|purchase\s*history|bought.*here)\b/i.test(lower) && pb.id === 'pb-hwid-mismatch-reset') {
+      if (/\b(hwid|miss?\s*match|reset\s*hwid|spoofer.*first|cheat.*first|purchase\s*history|bought.*here|krush)\b/i.test(lower) && pb.id === 'pb-hwid-mismatch-reset') {
         score += 35;
+      }
+      if (/\b(cln[- ]?0?1|clean\s*system\s*trace|cleaner.*(fail|stuck|not\s*work)|star\s*temp|sky\s*temp|nvme|serial.*not\s*chang)\b/i.test(lower) && pb.id === 'pb-cleaner-cln01-star-sky') {
+        score += 34;
+      }
+      if (/\b(faceit|bypass\s*failure|0x0\s*:\s*0x9|0xbe|readonly_memory|error\s*to\s*map|0x199|0x998|loaderprocc?es+orfailure|e-?0503|connection\s*failed\s*e8|exit\s*code\s*1|date\s*folder\s*not\s*found|unsupported\s*firmware)\b/i.test(lower) && pb.id === 'pb-skynox-loader-error-codes') {
+        score += 34;
+      }
+      if (/\b(localappdata|os\s*error\s*5|nfa|temporary\s*account|someone\s*is\s*on\s*my\s*nfa|taken\s*back|steam\s*guard|account\s*invalid)\b/i.test(lower) && pb.id === 'pb-nfa-troubleshooting-and-rules') {
+        score += 32;
+      }
+      if (/\b(review.*\$?1|\$?1.*review|trustpilot|giveaway|free\s*\$?2|partial\s*crypto|underpaid|turn\s*on.*defender|re-?enable.*defender)\b/i.test(lower) && pb.id === 'pb-rewards-payments-and-defender') {
+        score += 32;
       }
       if (/\b(sordum|dcontrol|defender|first\s*time|won'?t\s*open|not\s*loading|deleted)\b/i.test(lower) && pb.id === 'pb-screenshot-batches') {
         score += 18;

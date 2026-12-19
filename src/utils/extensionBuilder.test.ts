@@ -72,7 +72,7 @@ test('generateExtensionFiles produces valid MV3 v1.3.1 dual-panel manifest (chea
 
   const manifest = JSON.parse(byPath.get('manifest.json')!);
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.version, '2.0.1');
   assert.ok(manifest.permissions.includes('tabs'));
   assert.ok(manifest.permissions.includes('scripting'));
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
@@ -122,9 +122,13 @@ test('generateExtensionFiles produces valid MV3 v1.3.1 dual-panel manifest (chea
   assert.ok(byPath.get('background.js')!.includes('OPEN_VAULTDESK_TAB'));
   assert.ok(byPath.get('background.js')!.includes("credentials: 'include'"));
 
-  // Verify /api/tickets/canned probe & unified bulk ticket exporter
+  // Verify /api/tickets/canned probe, passive ticket message observer & unified bulk ticket exporter
   assert.ok(byPath.get('page-hook.js')!.includes('QUICK_REPLIES_CAPTURED'));
+  assert.ok(byPath.get('page-hook.js')!.includes('TICKET_MESSAGES_ENDPOINT_OBSERVED'));
   assert.ok(byPath.get('content.js')!.includes('/api/tickets/canned'));
+  assert.ok(byPath.get('content.js')!.includes('fetchTicketMessagesFallback'));
+  assert.ok(byPath.get('content.js')!.includes('cv_ticket_messages'));
+  assert.ok(byPath.get('content.js')!.includes('/api/tickets/{id}/messages?page=1&page_size=100'));
   assert.ok(byPath.get('content.js')!.includes('GET_LATEST_TICKET_ID'));
   assert.ok(byPath.get('content.js')!.includes('EXPORT_SINGLE_TICKET'));
   assert.ok(byPath.get('content.js')!.includes('SYNC_PANEL_REPLIES'));

@@ -1,11 +1,11 @@
 import type { ShiftPlaybookEntry } from '../types/helpdesk';
 
 export const SHIFT_PLAYBOOK_CORPUS_COUNT = 295;
-export const SHIFT_PLAYBOOK_RECORDS_ANALYZED = 389;
+export const SHIFT_PLAYBOOK_RECORDS_ANALYZED = 2207;
 
 /**
- * Curated, anonymized operational playbooks distilled from 295 unique real shift tickets
- * (389 exported ticket records across two full shift dumps).
+ * Curated, anonymized operational playbooks distilled from 295 full-transcript shift tickets
+ * (389 full records) plus 1,818 Skynox & CheatVault ticket topic/error-code records (2,207 total).
  * Organized into clean, dedicated per-software and per-workflow cards so no product's rules
  * are mixed together. Part of Priority 2 (Internal Knowledge) — subordinate to Priority 1 Live Notes.
  */
@@ -410,6 +410,82 @@ export const SHIFT_PLAYBOOKS: ShiftPlaybookEntry[] = [
       'Genuine HWID Reset Request: If the customer changed PCs, reinstalled Windows, ran a perm spoofer, or still gets "HWID mismatch" after a reboot, ask for their license key plus their order/invoice ID (or purchase email) to verify ownership and process/escalate an HWID reset.',
       'Missing Order on Current Guest Account: If the customer claims they also bought a cheat here but the current account only shows a spoofer order (e.g., Sky Temp Spoofer), they likely checked out under a different email or guest session. Ask for the email address, invoice ID, or payment receipt/license key used for the cheat purchase so staff can look up the order and handle the HWID reset.',
       'Do NOT send the 10-screenshot intake list ("cheat no load") or generic update replies on a pure HWID mismatch / HWID reset / missing order ticket.',
+    ],
+  },
+  {
+    id: 'pb-cleaner-cln01-star-sky',
+    category: 'Spoofers & HWID',
+    product: 'Star Temp Spoofer / Sky Temp Spoofer / Rob Run',
+    game: 'Rust / Rob Run',
+    title: 'Cleaner CLN-01 Error, Stuck Cleaner, Built-In Spoofer Update & Serial Verification',
+    source: 'Shift Playbook (1,818-Ticket Skynox & CheatVault Corpus)',
+    summary:
+      'High-frequency Skynox/CheatVault cleaner failures (Code CLN-01 / "clean system trace failed" / "The cleaner could not finish") happen when antivirus, active game/anti-cheat services, or locked files interrupt trace cleanup.',
+    warning:
+      'If a product status shows "DO NOT USE — built-in spoofer currently on update", instruct the customer to disable the built-in spoofer or wait for Undetected on cheatvault.net/status before playing.',
+    steps: [
+      'Code CLN-01 / Cleaner Stuck or Failed: First confirm Defender Control (dControl, password "sordum") is RED and ALL third-party antivirus software is completely uninstalled (not merely paused).',
+      'Close EVERY game client, launcher, and anti-cheat process in Task Manager (Steam, Epic, Riot/Vanguard, FACEIT, EA, Battle.net, Discord, and uninstall Revo Uninstaller if using Sky Temp), then restart the PC cleanly.',
+      'Immediately after reboot—BEFORE opening Steam or any game—right-click the Star Temp / Sky Temp cleaner/spoofer and select Run as Administrator.',
+      'If CLN-01 still fails after rebooting with AV off (especially immediately after a fresh EAC ban), collect winver + a screenshot of the exact CLN-01 error and escalate to dev/admin; stubborn post-ban trace locks sometimes require a clean Windows reinstall.',
+      'NVMe / Disk Serials Not Changing: Have the customer verify serials before & after using PowerShell (Get-CimInstance Win32_DiskDrive). If drives stay unchanged, check Device Manager > Storage controllers for Intel RST / AMD RAID (Sky Temp only spoofs AHCI/NVMe drives).',
+      'Sky Temp vs Reported Spoofer vs Star Temp: Reported leaves TPM & Secure Boot ON (UEFI + AES CPU required; needs fresh Windows for Rob Run). Sky Temp does not sign out Discord and requires Revo uninstalled. Always load cheats without a built-in spoofer (e.g., Krush Internal Cheat) FIRST, and run the external spoofer SECOND.',
+    ],
+    commands: ['Get-CimInstance Win32_DiskDrive | Select-Object Model, SerialNumber', 'winver'],
+  },
+  {
+    id: 'pb-skynox-loader-error-codes',
+    category: 'Error Codes & Overlays',
+    product: 'Rob Run Private External / Krush / Serenity / Skynox Loaders',
+    game: 'Rust / Rob Run / Multi-Game',
+    title: 'Skynox & Rob Run Loader Errors (FACEIT AC, Bypass 0x0:0x9, 0xBE, map(0), 0x199/0x998, E8, E-0503)',
+    source: 'Shift Playbook (1,818-Ticket Skynox & CheatVault Corpus)',
+    summary:
+      'Targeted fixes for recurring loader error codes reported across Skynox and CheatVault tickets—avoid generic intake lists when an exact error code is already shown.',
+    steps: [
+      '"FACEIT AC is running" (False Positive When User Thinks It Is Uninstalled): A leftover FACEIT kernel driver/service is still running. Open elevated CMD and run `sc stop faceit` and `sc delete faceit`, check appwiz.cpl to uninstall FACEIT Anti-Cheat if listed, remove leftover FACEIT folders, and restart the PC.',
+      'Bypass Failure 0x0 : 0x9 / ATTEMPTED_WRITE_TO_READONLY_MEMORY (0xBE) BSOD / Error to map(0): Conflicting kernel drivers, overlays, or Windows security protections are blocking driver mapping. Confirm dControl RED, Core Isolation (Memory Integrity) OFF, Vulnerable Driver Blocklist OFF (reg command below), disable Task Manager Startup apps + non-Windows items in Sysinternals Autoruns, update GPU drivers, and reboot. Collect C:\\Windows\\Minidump\\ if 0xBE persists.',
+      'Failed to create 0x199 file (local error 0x998) / "date folder not found" / "Invalid game path": Defender/AV or folder permissions are blocking extraction or the loader is inside a ZIP/OneDrive folder. Confirm dControl RED, extract cleanly into a short local path like C:\\Loader\\, run as Administrator, and verify the game install path in Steam.',
+      'Connection Failed E8 / LoaderProccesorFailure / Error Code 1 / Exit Code 1 / E-0503: For E8 network failures, turn off all 3 Windows Firewall profiles and connect via ProtonVPN or Windscribe (never Cloudflare WARP). For LoaderProccesorFailure, exit code 1, or E-0503, install Visual C++ All-in-One (install_all.bat) + DirectX runtime, reboot, collect winver + appwiz.cpl + error screenshot, and escalate unresolved E-0503 to dev.',
+      '"Unsupported firmware" (Serenity / UEFI Loaders): Check un-cropped msinfo32 to verify BIOS Mode is UEFI (not Legacy), Secure Boot state matches the product guide, and Windows build (winver) is supported.',
+    ],
+    commands: [
+      'sc stop faceit',
+      'sc delete faceit',
+      'reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Config /v VulnerableDriverBlocklistEnable /t REG_DWORD /d 0 /f',
+    ],
+  },
+  {
+    id: 'pb-nfa-troubleshooting-and-rules',
+    category: 'Billing & NFA Policies',
+    product: 'Rust / CS2 Prime / R6 Temporary Accounts (NFA)',
+    game: 'Rust / CS2 / R6 Siege',
+    title: 'NFA Temporary Accounts — LocalAppData os error 5 Fix, Taken-Back Accounts & Pre-Ban Checks',
+    source: 'Shift Playbook (1,818-Ticket Skynox & CheatVault Corpus)',
+    summary:
+      'Fixes the top NFA Loader error ("Failed to remove LocalAppData Steam directory: Access is denied os error 5") and handles shared/taken-back/invalid NFA inquiries cleanly under NFA Policy.',
+    steps: [
+      '"Failed to remove LocalAppData Steam directory: Access is denied (os error 5)": Steam or a background Steam helper process is still locking %LocalAppData%\\Steam, or the NFA loader was not run as Administrator. Instruct the customer to open Task Manager -> Details/Processes, End Task on ALL Steam processes (steam.exe, steamwebhelper.exe, steamservice.exe), confirm dControl is RED, then right-click nfa-loader-latest.exe and Run as Administrator.',
+      'NFA Loader Won\'t Open / White Screen / Rate Limit: Move nfa-loader-latest.exe into its own clean folder on C:\\, install Microsoft Edge WebView2 Evergreen Standalone (x64) if white screen occurs, and try ProtonVPN or Windscribe if Steam login is rate-limited.',
+      'Someone Playing on NFA / Account Taken Back / Steam Guard / Expired: Explain politely that NFA accounts are temporary accounts covered by the NFA Policy (no replacements or refunds once delivered/used; must be activated immediately after purchase via NFA Loader; never manually log out of Steam).',
+      'Immediate Pre-Banned / Invalid Token on Fresh Purchase: If the customer reports the account was already banned or invalid immediately upon delivery (within minutes of checkout), ask for their Order/Invoice ID and a screenshot of the error so staff/admin can review it.',
+    ],
+    commands: ['taskkill /F /IM steam.exe /IM steamwebhelper.exe'],
+  },
+  {
+    id: 'pb-rewards-payments-and-defender',
+    category: 'Billing & NFA Policies',
+    product: 'Reviews / Balance / Payments / dControl',
+    game: 'Store Operations',
+    title: '$1 Review Rewards, $2 Balance Promos, Partial Crypto Payments & Re-Enabling Defender',
+    source: 'Shift Playbook (1,818-Ticket Skynox & CheatVault Corpus)',
+    summary:
+      'Covers recurring non-technical tickets: Trustpilot/site $1 review rewards, Discord $2 giveaway claims, exact-balance checkout failures, partial crypto payments, and turning Windows Defender back on.',
+    steps: [
+      '$1 Trustpilot / Site Review Reward & $2 Discord Giveaway Balance: Ask the customer for their store account email/UID, their Trustpilot/site display name, and a screenshot of the published review (or Discord giveaway win proof) so staff/admin can verify and credit the balance.',
+      'Exact Balance Won\'t Proceed on Payment / Partial Crypto Underpayment: If checkout fails with exact balance, explain that small gateway/rounding fees may require a slightly higher balance (agents cannot manually add free cents). If a customer underpaid a crypto invoice or sent funds after expiry, tell them NOT to send a second payment—collect their Invoice ID + TXID/hash and escalate to payment admin.',
+      'PayPal / Cash App Requests: PayPal is not accepted—only supported cards and crypto are available at checkout.',
+      'How to Re-Enable Windows Defender After Using dControl: Open dControl.exe (ZIP password "sordum") as Administrator, click "Enable Windows Defender" until the bar turns green, then restart the PC.',
     ],
   },
 ];

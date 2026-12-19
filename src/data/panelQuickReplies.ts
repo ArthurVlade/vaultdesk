@@ -334,4 +334,54 @@ export const PANEL_CANNED_QUICK_REPLIES: QuickReply[] = [
     source: 'Support Panel Quick Replies (/api/tickets/canned)',
     isBuiltIn: true,
   },
+  {
+    id: 'qr-panel-cln01-cleaner',
+    category: 'Troubleshooting & Intake',
+    scenario: 'Cleaner CLN-01 / clean system trace failed fix',
+    subtitle: 'Fix Star Temp / Sky Temp CLN-01 cleaner failure (dControl RED, kill launchers, reboot first)',
+    reply:
+      'To fix Cleaner error CLN-01:\n1. Make sure Defender Control (dControl, password "sordum") is RED and any third-party antivirus is completely uninstalled.\n2. Restart your PC cleanly and do NOT open Steam, Discord, or any game/launcher.\n3. Right-click the cleaner/spoofer and select Run as Administrator.\nIf CLN-01 still appears after rebooting, please send a screenshot of the error and your winver.',
+    source: 'Shift Playbook (1,818-Ticket Corpus)',
+    isBuiltIn: true,
+  },
+  {
+    id: 'qr-panel-faceit-ac-false-positive',
+    category: 'Troubleshooting & Intake',
+    scenario: 'FACEIT AC is running (leftover driver) fix',
+    subtitle: 'Stop and delete leftover FACEIT anti-cheat kernel driver even if app looks uninstalled',
+    reply:
+      'Even if FACEIT looks uninstalled, its background driver can still be running. Please open Command Prompt as Administrator and run:\n\nsc stop faceit\nsc delete faceit\n\nAlso check Control Panel > Programs (appwiz.cpl) to remove any leftover FACEIT Anti-Cheat entry, restart your PC, and try loading again.',
+    source: 'Shift Playbook (1,818-Ticket Corpus)',
+    isBuiltIn: true,
+  },
+  {
+    id: 'qr-panel-nfa-os-error-5',
+    category: 'Troubleshooting & Intake',
+    scenario: 'NFA Loader — Failed to remove LocalAppData Steam directory (os error 5)',
+    subtitle: 'Kill all Steam processes in Task Manager and run NFA loader as Administrator',
+    reply:
+      'That Access is denied (os error 5) message happens when Steam is still running in the background or the loader lacks admin permissions:\n1. Open Task Manager and End Task on all Steam processes (steam.exe, steamwebhelper.exe, steamservice.exe).\n2. Confirm Windows Defender is disabled with dControl (RED).\n3. Right-click the NFA loader and select Run as Administrator.',
+    source: 'Shift Playbook (1,818-Ticket Corpus)',
+    isBuiltIn: true,
+  },
+  {
+    id: 'qr-panel-review-reward-claim',
+    category: 'Billing, Payments & Reseller Inquiries',
+    scenario: '$1 Trustpilot / site review reward or $2 giveaway balance claim',
+    subtitle: 'Collect account email/UID, display name, and review screenshot to credit reward balance',
+    reply:
+      'Thanks for leaving a review! To verify and credit your reward balance, please send:\n1. Your account email or UID\n2. The display name used on Trustpilot / the site\n3. A screenshot showing your published review (or giveaway proof).',
+    source: 'Shift Playbook (1,818-Ticket Corpus)',
+    isBuiltIn: true,
+  },
+  {
+    id: 'qr-panel-reenable-defender',
+    category: 'Troubleshooting & Intake',
+    scenario: 'How to turn Windows Defender back on (dControl)',
+    subtitle: 'Re-enable Windows Defender cleanly via dControl.exe',
+    reply:
+      'To turn Windows Defender back on, open dControl.exe (ZIP password: "sordum") as Administrator, click "Enable Windows Defender" until the bar turns green, and then restart your PC.',
+    source: 'Shift Playbook (1,818-Ticket Corpus)',
+    isBuiltIn: true,
+  },
 ];

@@ -525,9 +525,9 @@ export function createApiApp(): express.Express {
   // Extension live metadata & auto-update manifest check
   app.get('/api/extension/meta', (_req, res) => {
     res.json({
-      shellVersion: '2.0.0',
-      minShellVersion: '2.0.0',
-      liveUiVersion: '2026.12.14-live-2',
+      shellVersion: '2.0.1',
+      minShellVersion: '2.0.1',
+      liveUiVersion: '2026.12.19-live-2',
       supportedPanels: ['cheatvault.net', 'skynox.pro'],
       cannedEndpoints: [
         '/api/tickets/canned',
