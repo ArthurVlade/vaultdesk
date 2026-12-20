@@ -55,7 +55,11 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-async function safeFetchGuideResource(rawUrl: string, timeoutMs = 8000): Promise<string> {
+async function safeFetchGuideResource(
+  rawUrl: string,
+  timeoutMs = 8000,
+  externalSignal?: AbortSignal
+): Promise<string> {
   const check = validateGuideUrl(rawUrl);
   if (!check.valid || !check.normalizedUrl) {
     throw new Error(check.reason || 'Blocked URL');
@@ -65,6 +69,14 @@ async function safeFetchGuideResource(rawUrl: string, timeoutMs = 8000): Promise
   for (let hop = 0; hop < 3; hop++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timer);
+        throw new Error('Guide fetch aborted');
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
     try {
       const res = await fetch(currentUrl, {
         method: 'GET',
@@ -104,13 +116,17 @@ async function safeFetchGuideResource(rawUrl: string, timeoutMs = 8000): Promise
       return text.slice(0, 600_000);
     } finally {
       clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
   throw new Error('Too many redirects while fetching guide page');
 }
 
 async function getSitemapEntries(
-  forceRefresh = false
+  forceRefresh = false,
+  externalSignal?: AbortSignal
 ): Promise<{ entries: CrawledGuideEntry[]; fetchedAt: string }> {
   const now = Date.now();
   if (!forceRefresh && sitemapCache && now - sitemapCache.fetchedAt < CACHE_TTL_MS) {
@@ -120,7 +136,7 @@ async function getSitemapEntries(
     };
   }
 
-  const xml = await safeFetchGuideResource(SITEMAP_URL, 10000);
+  const xml = await safeFetchGuideResource(SITEMAP_URL, 10000, externalSignal);
   const $ = cheerio.load(xml, { xmlMode: true });
   const entries: CrawledGuideEntry[] = [];
   const seen = new Set<string>();
@@ -332,7 +348,10 @@ function parseDocusaurusHtml(url: string, html: string, lastmod?: string): Crawl
   };
 }
 
-async function getCrawledGuidePage(rawUrl: string): Promise<CrawledGuidePage> {
+async function getCrawledGuidePage(
+  rawUrl: string,
+  externalSignal?: AbortSignal
+): Promise<CrawledGuidePage> {
   const valid = validateGuideUrl(rawUrl);
   if (!valid.valid || !valid.normalizedUrl) {
     throw new Error(valid.reason || 'Invalid guide URL');
@@ -344,7 +363,7 @@ async function getCrawledGuidePage(rawUrl: string): Promise<CrawledGuidePage> {
     return cached.page;
   }
 
-  const html = await safeFetchGuideResource(url, 8000);
+  const html = await safeFetchGuideResource(url, 8000, externalSignal);
   const metaEntry = sitemapCache?.entries.find((e) => e.url === url);
   const parsed = parseDocusaurusHtml(url, html, metaEntry?.lastmod);
 
@@ -527,7 +546,7 @@ export function createApiApp(): express.Express {
     res.json({
       shellVersion: '2.0.1',
       minShellVersion: '2.0.1',
-      liveUiVersion: '2026.12.19-live-2',
+      liveUiVersion: '2026.12.19-live-9',
       supportedPanels: ['cheatvault.net', 'skynox.pro'],
       cannedEndpoints: [
         '/api/tickets/canned',
@@ -716,26 +735,39 @@ export function createApiApp(): express.Express {
         .slice(0, 50);
 
       const activeNotes =
-        body.activeNotes === undefined
+        body.activeNotes === undefined || (Boolean(ticketContext) && incomingNotes.length === 0)
           ? INITIAL_LOCAL_SHIFT_NOTES
           : incomingNotes.length > 0
             ? incomingNotes
             : [];
 
-      const incomingReplies = (Array.isArray(body.quickReplies) ? body.quickReplies : [])
-        .filter((q): q is QuickReply => Boolean(q && typeof q === 'object' && typeof q.reply === 'string'))
-        .slice(0, 150);
+      const incomingReplies: QuickReply[] = (Array.isArray(body.quickReplies) ? body.quickReplies : [])
+        .filter((q): q is Partial<QuickReply> & { reply: string } =>
+          Boolean(q && typeof q === 'object' && typeof (q as { reply?: unknown }).reply === 'string')
+        )
+        .slice(0, 150)
+        .map((q, idx) => ({
+          id: typeof q.id === 'string' && q.id ? q.id : `incoming-qr-${idx}`,
+          category: (typeof q.category === 'string' && q.category
+            ? q.category
+            : 'Custom Team Macro') as QuickReply['category'],
+          scenario: typeof q.scenario === 'string' && q.scenario.trim() ? q.scenario.trim() : 'Saved Panel Macro',
+          subtitle: typeof q.subtitle === 'string' ? q.subtitle : '',
+          reply: q.reply,
+          source: typeof q.source === 'string' && q.source ? q.source : 'Support Panel',
+          isBuiltIn: Boolean(q.isBuiltIn),
+        }));
 
       const mergedQuickReplies: QuickReply[] = [];
       const seenReplyKeys = new Set<string>();
-      for (const qr of [...incomingReplies, ...BUILT_IN_QUICK_REPLIES]) {
+      for (const qr of [...BUILT_IN_QUICK_REPLIES, ...incomingReplies]) {
         const key = `${(qr.scenario || '').toLowerCase().trim()}::${qr.reply.slice(0, 80).toLowerCase().trim()}`;
         if (!seenReplyKeys.has(key)) {
           seenReplyKeys.add(key);
           mergedQuickReplies.push(qr);
         }
       }
-      const quickReplies = mergedQuickReplies.slice(0, 150);
+      const quickReplies = mergedQuickReplies.slice(0, 350);
 
       const history = (Array.isArray(body.history) ? body.history : [])
         .filter(
@@ -744,40 +776,49 @@ export function createApiApp(): express.Express {
         )
         .slice(-8);
 
+      const isLiveTicket = Boolean(ticketContext);
       const ticketSearchBits = ticketContext
         ? [
             ticketContext.product || '',
             ticketContext.topic || '',
-            ...(ticketContext.recentMessages || []).slice(-6).map((m) => m.text),
+            ...(ticketContext.recentMessages || [])
+              .slice(-4)
+              .map((m) => m.text.slice(0, 350)),
           ]
         : [];
       const searchContext = [
-        ...history.slice(-2).map((h) => h.text),
+        ...history.slice(-2).map((h) => h.text.slice(0, 300)),
         ...ticketSearchBits,
-        message,
+        rawMessage || message,
       ]
         .join(' ')
         .trim();
 
-      // Step 1: Match & live-crawl top 1 public guide page within a strict 2.2s latency budget
+      // Step 1: Match & live-crawl top 1 public guide page with strict abortable latency budget
+      // On live extension tickets, skip cold sitemap fetches so Vercel Serverless never burns time before Gemini starts
       let crawledPages: CrawledGuidePage[] = [];
-      try {
-        const crawlWithBudget = async (): Promise<CrawledGuidePage[]> => {
-          const sitemap = await getSitemapEntries(false);
+      const hasWarmSitemap = Boolean(
+        sitemapCache && Date.now() - sitemapCache.fetchedAt < CACHE_TTL_MS
+      );
+      if (!isLiveTicket || hasWarmSitemap) {
+        const crawlController = new AbortController();
+        const crawlBudgetMs = isLiveTicket ? 700 : 1200;
+        const crawlTimer = setTimeout(() => crawlController.abort(), crawlBudgetMs);
+        try {
+          const sitemap = await getSitemapEntries(false, crawlController.signal);
           const matchedEntries = scoreGuideUrls(searchContext, sitemap.entries, 1);
-          if (matchedEntries.length === 0) return [];
-          const page = await getCrawledGuidePage(matchedEntries[0].url);
-          return [page];
-        };
-        crawledPages = await Promise.race([
-          crawlWithBudget(),
-          new Promise<CrawledGuidePage[]>((resolve) => setTimeout(() => resolve([]), 1500)),
-        ]);
-      } catch (crawlErr) {
-        console.warn(
-          'Sitemap/page crawl skipped:',
-          crawlErr instanceof Error ? crawlErr.message : crawlErr
-        );
+          if (matchedEntries.length > 0 && !crawlController.signal.aborted) {
+            const page = await getCrawledGuidePage(matchedEntries[0].url, crawlController.signal);
+            crawledPages = [page];
+          }
+        } catch (crawlErr) {
+          console.warn(
+            'Sitemap/page crawl skipped:',
+            crawlErr instanceof Error ? crawlErr.message : crawlErr
+          );
+        } finally {
+          clearTimeout(crawlTimer);
+        }
       }
 
       // Step 2: Build strict priority-ordered, query-pruned system instruction
@@ -787,19 +828,23 @@ export function createApiApp(): express.Express {
         crawledPages,
         todayIso,
         queryContext: searchContext,
+        compactForLiveTicket: isLiveTicket,
       });
 
-      const ticketContextBlock = formatTicketContextForPrompt(ticketContext);
+      const ticketContextBlock = formatTicketContextForPrompt(ticketContext, {
+        maxMessages: 10,
+        maxCharsPerMessage: 450,
+      });
       const userPromptText = ticketContextBlock
         ? `${ticketContextBlock}\n\nAgent Request:\n${message}`
         : message;
 
-      // Step 3: Call Gemini server-side with focused prompt + fast fallback
+      // Step 3: Call Gemini server-side with strict per-attempt timeouts & fast fallback (no slow reasoning hang)
       const ai = getGeminiClient();
       const contents = [
         ...history.map((h) => ({
           role: h.role === 'agent' ? 'user' : 'model',
-          parts: [{ text: h.text.slice(0, 2000) }],
+          parts: [{ text: h.text.slice(0, 1500) }],
         })),
         {
           role: 'user',
@@ -807,23 +852,27 @@ export function createApiApp(): express.Express {
         },
       ];
 
-      const attempts: { model: string; thinkingLevel?: ThinkingLevel; delayMs: number }[] = [
-        { model: 'gemini-3.5-flash-lite', delayMs: 0 },
-        { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 250 },
+      const attempts: {
+        model: string;
+        thinkingLevel?: ThinkingLevel;
+        timeoutMs: number;
+      }[] = [
+        { model: 'gemini-3.5-flash-lite', timeoutMs: 12000 },
+        { model: 'gemini-helium', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 14000 },
       ];
 
       let responseText = '';
       let lastError: unknown = null;
 
       for (const attempt of attempts) {
-        if (attempt.delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
-        }
+        const attemptController = new AbortController();
+        const attemptTimer = setTimeout(() => attemptController.abort(), attempt.timeoutMs);
         try {
           const response = await ai.models.generateContent({
             model: attempt.model,
             contents,
             config: {
+              abortSignal: attemptController.signal,
               systemInstruction,
               ...(attempt.thinkingLevel
                 ? { thinkingConfig: { thinkingLevel: attempt.thinkingLevel } }
@@ -840,18 +889,31 @@ export function createApiApp(): express.Express {
         } catch (err) {
           lastError = err;
           const errStr = err instanceof Error ? err.message : String(err);
-          const isTransient =
+          const isRetryable =
+            attemptController.signal.aborted ||
+            errStr.includes('AbortError') ||
+            errStr.includes('aborted') ||
             errStr.includes('503') ||
             errStr.includes('UNAVAILABLE') ||
             errStr.includes('high demand') ||
             errStr.includes('429');
-          if (!isTransient) {
+          if (!isRetryable) {
             throw err;
           }
+        } finally {
+          clearTimeout(attemptTimer);
         }
       }
 
       if (lastError || !responseText) {
+        const errMsg = lastError instanceof Error ? lastError.message : '';
+        if (errMsg.includes('abort') || errMsg.includes('Abort')) {
+          res.status(504).json({
+            error:
+              'Gemini took too long to respond for this ticket. Click Advise Me again — the server is now warm and should reply in ~2 seconds.',
+          });
+          return;
+        }
         throw lastError ?? new Error('Empty response received from Gemini.');
       }
 

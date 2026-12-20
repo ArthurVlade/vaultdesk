@@ -20,7 +20,7 @@ import { isSafeHttpUrl } from '../utils/validation';
 
 const BRIDGE_CHANNEL = 'VAULTDESK_EXT_BRIDGE';
 const CHROME_EXT_ORIGIN_REGEX = /^chrome-extension:\/\/[a-z]{32}$/;
-const LIVE_UI_VERSION = '2026.12.19-live-2';
+const LIVE_UI_VERSION = '2026.12.19-live-9';
 
 type PanelTab = 'assist' | 'macros' | 'export' | 'notes' | 'settings';
 
@@ -166,7 +166,7 @@ export function ExtensionLivePanel() {
     []
   );
 
-  // Fetch live server metadata (canned endpoints, min shell version, live UI version)
+  // Fetch live server metadata & silently warm the Vercel function + guide sitemap cache
   useEffect(() => {
     fetch('/api/extension/meta', { credentials: 'same-origin' })
       .then((res) => (res.ok ? res.json() : null))
@@ -178,6 +178,9 @@ export function ExtensionLivePanel() {
       .catch(() => {
         // non-blocking
       });
+    fetch('/api/guides/index', { credentials: 'same-origin' }).catch(() => {
+      // non-blocking warm-up so Advise Me hits a warm serverless container & sitemap cache
+    });
   }, []);
 
   const refreshMacrosFromBridge = useCallback(async () => {
@@ -261,40 +264,113 @@ export function ExtensionLivePanel() {
           return;
         }
 
-        const res = await fetch('/api/assist', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: trimmedPrompt,
-            ticketContext: ticket || undefined,
-            activeNotes: localNotes.filter((n) => n.status === 'Active'),
-            quickReplies: panelMacros,
-          }),
-        });
-        const rawText = await res.text();
-        let data: Record<string, unknown> = {};
+        const compactTicket: TicketContext | undefined = ticket
+          ? {
+              ticketId: ticket.ticketId,
+              department: ticket.department,
+              product: ticket.product,
+              topic: ticket.topic,
+              status: ticket.status,
+              problemType: ticket.problemType,
+              recentMessages: (ticket.recentMessages || []).slice(-10).map((m) => ({
+                role: m.role,
+                text: (m.text || '').slice(0, 500),
+              })),
+            }
+          : undefined;
+
+        const activeLocalNotes = localNotes.filter((n) => n.status === 'Active');
+        const normalizedPanelMacros = panelMacros.slice(0, 25).map((m) => ({
+          ...m,
+          subtitle: '',
+        }));
+
+        const executeAssistRequest = async (slimRetry: boolean): Promise<StructuredAssistResponse> => {
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), slimRetry ? 22000 : 26000);
+          try {
+            const retryTicket: TicketContext | undefined =
+              slimRetry && compactTicket
+                ? {
+                    ...compactTicket,
+                    recentMessages: (compactTicket.recentMessages || []).slice(-5).map((m) => ({
+                      role: m.role,
+                      text: m.text.slice(0, 320),
+                    })),
+                  }
+                : compactTicket;
+
+            const res = await fetch('/api/assist', {
+              method: 'POST',
+              credentials: 'same-origin',
+              signal: controller.signal,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                message: trimmedPrompt,
+                ticketContext: retryTicket,
+                ...(activeLocalNotes.length > 0 ? { activeNotes: activeLocalNotes } : {}),
+                quickReplies: slimRetry ? [] : normalizedPanelMacros,
+              }),
+            });
+            const rawText = await res.text();
+            let data: Record<string, unknown> = {};
+            try {
+              data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+            } catch {
+              const err = new Error(
+                res.ok
+                  ? 'Received unexpected non-JSON response from VaultDesk server.'
+                  : `VaultDesk server error (HTTP ${res.status}): ${rawText.slice(0, 140)}`
+              ) as Error & { status?: number };
+              err.status = res.status;
+              throw err;
+            }
+            if (!res.ok) {
+              const err = new Error(
+                typeof data.error === 'string' && data.error
+                  ? data.error
+                  : `VaultDesk returned HTTP ${res.status}`
+              ) as Error & { status?: number };
+              err.status = res.status;
+              throw err;
+            }
+            return data as unknown as StructuredAssistResponse;
+          } finally {
+            window.clearTimeout(timeoutId);
+          }
+        };
+
+        let result: StructuredAssistResponse;
         try {
-          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-        } catch {
-          throw new Error(
-            res.ok
-              ? 'Received unexpected non-JSON response from VaultDesk server.'
-              : `VaultDesk server error (HTTP ${res.status}): ${rawText.slice(0, 140)}`
-          );
+          result = await executeAssistRequest(false);
+        } catch (firstErr) {
+          const status = (firstErr as { status?: number })?.status;
+          const isTimeoutOrCold =
+            status === 504 ||
+            status === 503 ||
+            (firstErr instanceof Error &&
+              (firstErr.name === 'AbortError' || /FUNCTION_INVOCATION_TIMEOUT|504|timed out/i.test(firstErr.message)));
+          if (!isTimeoutOrCold) {
+            throw firstErr;
+          }
+          setBanner({
+            text: 'Server was waking up — retrying in fast mode...',
+            tone: 'info',
+          });
+          result = await executeAssistRequest(true);
         }
-        if (!res.ok) {
-          throw new Error(
-            typeof data.error === 'string' && data.error
-              ? data.error
-              : `VaultDesk returned HTTP ${res.status}`
-          );
-        }
-        setAssistResult(data as unknown as StructuredAssistResponse);
+
+        setAssistResult(result);
         setBanner(null);
       } catch (err) {
+        const rawMessage =
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Request timed out waiting for VaultDesk server. Click Advise Me again to retry.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to reach VaultDesk AI.';
         setBanner({
-          text: err instanceof Error ? err.message : 'Unable to reach VaultDesk AI.',
+          text: rawMessage,
           tone: 'error',
         });
       } finally {
@@ -679,11 +755,11 @@ export function ExtensionLivePanel() {
       if (/\b(hwid|miss?\s*match|reset\s*hwid)\b/.test(ticketBlob) && /\b(hwid|reset|mismatch|spoofer)\b/.test(`${title} ${body}`)) {
         s += 30;
       }
-      if (/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush)\b/.test(ticketBlob)) {
-        const prodMatch = ticketBlob.match(/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush)\b/);
+      if (/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush|raven|vendex|deathwing|aptitude|nixware|bytex|cobra|26h2|26300|interception|12175|minidump|mefojk|reshade|bitlocker|autoruns|van\s*216|error\s*52|sysdm|raid|ahci|invictus|memesense|kenzo|matrix|atlas|disconnect|e-?sp-?x-?1|bluescreenview|sapphire|unity\s*6000|il2cpp|0x0\s*:\s*0x4|d-?12d|local\s*account|0xc00000ba|error\s*#?97|code\s*#?62|0x000005b4|initial\s*response|environment\s*info|lightning|satanova|howlux|lucent|midnight|unspoof|spf-?0007|spf-?license|spf-?fs|pc-?restart|ac-?faceit|cln-?0?1|e113|e-?0503|stage=seed|0x1a|0x4e|0x20001|target\s*civilians|rob\s*run_data|m407|0x220000c0|0x1003|e101|robrun-?fix|0x5a04|0xc0000603|target\s*civil|looty\s*bay|disks?\s*step|log1:|winre|unknown\s*app)\b/.test(ticketBlob)) {
+        const prodMatch = ticketBlob.match(/\b(0x1412|spectrum|frost|crimson|serenity|fluent|arkancore|aventus|krush|raven|vendex|deathwing|aptitude|nixware|bytex|cobra|26h2|26300|interception|12175|minidump|mefojk|reshade|bitlocker|autoruns|van\s*216|error\s*52|sysdm|raid|ahci|invictus|memesense|kenzo|matrix|atlas|disconnect|e-?sp-?x-?1|bluescreenview|sapphire|unity\s*6000|il2cpp|0x0\s*:\s*0x4|d-?12d|local\s*account|0xc00000ba|error\s*#?97|code\s*#?62|0x000005b4|initial\s*response|environment\s*info|lightning|satanova|howlux|lucent|midnight|unspoof|spf-?0007|spf-?license|spf-?fs|pc-?restart|ac-?faceit|cln-?0?1|e113|e-?0503|stage=seed|0x1a|0x4e|0x20001|target\s*civilians|rob\s*run_data|m407|0x220000c0|0x1003|e101|robrun-?fix|0x5a04|0xc0000603|target\s*civil|looty\s*bay|disks?\s*step|log1:|winre|unknown\s*app)\b/);
         if (prodMatch && `${title} ${body}`.includes(prodMatch[1])) s += 25;
       }
-      if (/\b(refund|paypal|code\s*59|invoice|payment|crypto)\b/.test(ticketBlob) && /\b(refund|paypal|code\s*59|invoice|payment|crypto)\b/.test(`${title} ${body}`)) {
+      if (/\b(refund|paypal|paysafecard|code\s*59|code\s*51|invoice|payment|crypto|hipay|bridgemont|zentropay|trojan|chargeback|hourly\s*balance|discord\s*server|wallet|withdraw|compensation|debugger|cheat\s*engine|purchase\s*limit|reseller|stuck\s*checkout|freeze.*key|invalid\s*qr|502)\b/.test(ticketBlob) && /\b(refund|paypal|paysafecard|code\s*59|code\s*51|invoice|payment|crypto|hipay|bridgemont|zentropay|trojan|chargeback|hourly\s*balance|discord|wallet|withdraw|compensation|debugger|cheat\s*engine|purchase\s*limit|reseller|checkout|freeze|qr|502)\b/.test(`${title} ${body}`)) {
         s += 22;
       }
       for (const t of ticketTokens) {
@@ -1246,7 +1322,7 @@ export function ExtensionLivePanel() {
               <div>
                 <p className="font-semibold text-emerald-100">Auto-Updating Live Mode Active</p>
                 <p className="text-emerald-300/90 mt-0.5">
-                  Side Panel UI ({meta?.liveUiVersion || LIVE_UI_VERSION}), Playbooks, and 59+ Quick Replies update automatically whenever VaultDesk changes—no reinstall needed.
+                  Side Panel UI ({meta?.liveUiVersion || LIVE_UI_VERSION}), Playbooks, and 130+ Quick Replies update automatically whenever VaultDesk changes—no reinstall needed.
                 </p>
               </div>
             </div>

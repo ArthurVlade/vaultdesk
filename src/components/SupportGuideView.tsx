@@ -135,7 +135,7 @@ export function SupportGuideView() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Fluent, PowerShell HWID, Unlock All, Code 57, VBS, RAID, dControl, ZentroPay..."
+              placeholder="Search M407, E101, 0x5A04, Target Civil, Disks step, 502, SPF-0007, E113, AC-FACEIT, CLN-01, Rob Run Private, Krush, Sky Temp, dControl..."
               className="w-full pl-10 pr-4 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-600"
             />
           </div>
@@ -173,7 +173,7 @@ export function SupportGuideView() {
           </div>
         </div>
 
-        {/* Verified Shift Playbooks (Distilled from 295 Real Tickets) */}
+        {/* Verified Shift Playbooks (Distilled from Real Tickets) */}
         {showPlaybooks && (
           <section className="space-y-4" aria-labelledby="sec-playbooks-heading" data-testid="shift-playbooks-section">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

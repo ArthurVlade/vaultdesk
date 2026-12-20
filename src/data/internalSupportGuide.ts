@@ -682,10 +682,10 @@ export const INITIAL_LOCAL_SHIFT_NOTES: LiveNote[] = [
   },
   {
     id: 'note-seed-titanx-win11pro',
-    date: '2026-12-10',
+    date: '2026-12-19',
     topic: 'TitanX / Windows Edition',
-    issue: 'Customers on Windows 11 Home or Windows 10 open TitanX tickets reporting silent launch failures.',
-    fix: 'Always request an msinfo32 screenshot first. TitanX strictly requires Windows 11 Pro. If they are on Home, guide them through Section 4.7 offline upgrade using generic key VK7JG-NPHTM-C97JM-9MPGT-3V66T.',
+    issue: 'Customers on Windows Home open TitanX tickets reporting silent launch failures or E-SP-X-1 errors.',
+    fix: 'Always request an msinfo32 screenshot first. TitanX supports Windows 10 Pro and Windows 11 Pro (strictly Pro edition only—Windows Home is unsupported). If on Home, guide them through Section 4.7 offline upgrade using generic key VK7JG-NPHTM-C97JM-9MPGT-3V66T.',
     status: 'Active',
     authorName: 'Shift Lead',
     ownerId: 'local-seed',
